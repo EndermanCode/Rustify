@@ -1,0 +1,55 @@
+:root {
+  /* Space-separated RGB so it can be used with any alpha: rgb(var(--accent) / 0.4). Overridden per track. */
+  --accent: 236 236 244;
+  /* The backdrop has the cover's colour too, so text and filled controls use a much lighter tint of it. */
+  --tint: color-mix(in srgb, rgb(var(--accent)) 38%, white);
+
+  --bg: #08080b;
+  --text: rgb(255 255 255 / 0.96);
+  --text-2: rgb(255 255 255 / 0.66);
+  --text-3: rgb(255 255 255 / 0.44);
+
+  /* Materials. Thick carries structure (sidebar, dock, sheets, menus); fills sit on top of it. */
+  --material-thick: rgb(24 24 32 / 0.6);
+  --material-blur: blur(44px) saturate(1.8);
+  --fill: rgb(255 255 255 / 0.08);
+  --fill-strong: rgb(255 255 255 / 0.14);
+  --hairline: rgb(255 255 255 / 0.1);
+  /* The bright top edge is light catching the material. */
+  --edge: inset 0 1px 0 rgb(255 255 255 / 0.14);
+  --shadow-float: 0 18px 50px rgb(0 0 0 / 0.42), 0 2px 8px rgb(0 0 0 / 0.24);
+
+  --radius-xl: 26px;
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+
+  --titlebar: 44px;
+  --gap: 12px;
+  --sidebar: 272px;
+
+  --font-text: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Settles without overshoot; for anything that is not driven by a gesture. */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* A small overshoot, for things that land after being let go. */
+  --ease-spring: cubic-bezier(0.3, 1.36, 0.5, 1);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --text-2: rgb(255 255 255 / 0.86);
+    --text-3: rgb(255 255 255 / 0.7);
+    --material-thick: rgb(14 14 18 / 0.94);
+    --hairline: rgb(255 255 255 / 0.5);
+    --fill: rgb(255 255 255 / 0.14);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --material-thick: rgb(26 26 32);
+    --material-blur: none;
+  }
+}

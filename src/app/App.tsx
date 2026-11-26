@@ -1,0 +1,327 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { engine } from '../platform/engine'
+import { Background } from './components/Background'
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon, LibraryIcon, MiniPlayerIcon, NoteIcon, SearchIcon, WarningIcon } from './components/icons'
+import { Thumb } from './components/lists'
+import { MenuProvider } from './components/Menu'
+import { Settings } from './components/Settings'
+import { TitleBar } from './components/TitleBar'
+import { TransportBar } from './components/TransportBar'
+import { NavContext, routeForUri, sameRoute, type Nav, type Route } from './nav'
+import { PlayerProvider, usePlayer, usePosition } from './player'
+import { freshLogin } from './session'
+import { getSettings, useSettings } from './settings'
+import { accentOf, applyAccent } from './theme/accent'
+import { ArtistView, LibraryView, ListView, SearchView } from './views/Browse'
+import { MiniPlayer } from './views/MiniPlayer'
+import { NowPlaying } from './views/NowPlaying'
+
+function Login({ waiting }: { waiting: boolean }) {
+  // If Spotify takes unusually long, offer its window so the user can see what is going on there.
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!waiting) return setSlow(false)
+    const t = setTimeout(() => setSlow(true), 12_000)
+    return () => clearTimeout(t)
+  }, [waiting])
+
+  return (
+    <main className="setup">
+      <section className="setup-card material-thick">
+        <span className="setup-mark">
+          <NoteIcon size={30} />
+        </span>
+        {waiting ? (
+          <>
+            <h1>Verbinde mit Spotify …</h1>
+            <p>{slow ? 'Das dauert länger als üblich. Im Spotify-Fenster siehst du, woran es hängt.' : 'Einen Moment, der Player startet.'}</p>
+            {slow ? (
+              <button type="button" className="primary" onClick={() => void engine.showLogin(true)}>
+                Spotify-Fenster zeigen
+              </button>
+            ) : (
+              <span className="spinner is-large" role="status" aria-label="Lädt" />
+            )}
+          </>
+        ) : (
+          <>
+            <h1>Bei Spotify anmelden</h1>
+            <p>Die Anmeldung läuft in einem eigenen Fenster direkt auf Spotifys Seite. Dein Passwort sieht nur Spotify; danach schließt sich das Fenster von selbst.</p>
+            <button type="button" className="primary" onClick={() => void engine.showLogin(true)}>
+              Anmeldefenster öffnen
+            </button>
+          </>
+        )}
+      </section>
+    </main>
+  )
+}
+
+function Sidebar({ nav, onNowPlaying, hasTrack }: { nav: Nav; onNowPlaying(): void; hasTrack: boolean }) {
+  const { library } = usePlayer()
+  const { route } = nav
+
+  return (
+    <nav className="sidebar material-thick" aria-label="Navigation">
+      <button type="button" className={`nav-item${route.view === 'search' ? ' is-current' : ''}`} onClick={() => nav.go({ view: 'search' })}>
+        <SearchIcon size={18} /> Suche
+      </button>
+      <button type="button" className={`nav-item${route.view === 'library' ? ' is-current' : ''}`} onClick={() => nav.go({ view: 'library' })}>
+        <LibraryIcon size={18} /> Bibliothek
+      </button>
+      {hasTrack && (
+        <button type="button" className="nav-item" onClick={onNowPlaying}>
+          <NoteIcon size={18} /> Now Playing
+        </button>
+      )}
+      <h2>Sammlung</h2>
+      <ul className="sidebar-list">
+        {library.status === 'ready' &&
+          library.data.map((item) => (
+            <li key={item.uri}>
+              <button type="button" className={`sidebar-row${'uri' in route && route.uri === item.uri ? ' is-current' : ''}`} onClick={() => nav.open(item.uri)}>
+                <Thumb src={item.image} round={item.kind === 'artist'} size={36} />
+                <span className="row-text">
+                  <span className="row-title">{item.name}</span>
+                  <span className="row-sub">{item.subtitle}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        {library.status === 'error' && <li className="sidebar-note">Die Sammlung konnte nicht geladen werden.</li>}
+      </ul>
+    </nav>
+  )
+}
+
+function useHistory(startUri: string | null): Nav & { back(): void; forward(): void; canBack: boolean; canForward: boolean } {
+  const [history, setHistory] = useState<{ stack: Route[]; index: number }>(() => {
+    const start = startUri === 'search' ? ({ view: 'search' } as const) : startUri ? routeForUri(startUri) : null
+    return start ? { stack: [{ view: 'library' }, start], index: 1 } : { stack: [{ view: 'library' }], index: 0 }
+  })
+  const go = useCallback((route: Route) => {
+    setHistory((h) => (sameRoute(h.stack[h.index], route) ? h : { stack: [...h.stack.slice(0, h.index + 1), route], index: h.index + 1 }))
+  }, [])
+  const open = useCallback(
+    (uri: string) => {
+      const route = routeForUri(uri)
+      if (route) go(route)
+    },
+    [go]
+  )
+  const back = useCallback(() => setHistory((h) => ({ ...h, index: Math.max(0, h.index - 1) })), [])
+  const forward = useCallback(() => setHistory((h) => ({ ...h, index: Math.min(h.stack.length - 1, h.index + 1) })), [])
+  return { route: history.stack[history.index], go, open, back, forward, canBack: history.index > 0, canForward: history.index < history.stack.length - 1 }
+}
+
+const routeKey = (route: Route): string => route.view + ('uri' in route ? route.uri : '')
+
+/** Switches for looking at a particular state in the browser preview, e.g. `?browse`. */
+const PREVIEW = new URLSearchParams(location.search)
+
+function Shell() {
+  const { status, state, run, toggle, toast } = usePlayer()
+  const settings = useSettings()
+  const position = usePosition(state)
+  const history = useHistory(PREVIEW.get('open'))
+  const [nowPlaying, setNowPlaying] = useState(!PREVIEW.has('browse'))
+  const [settingsOpen, setSettingsOpen] = useState(PREVIEW.has('settings'))
+  const [mini, setMiniState] = useState(PREVIEW.has('mini'))
+  const track = state?.track ?? null
+  const loggedIn = status.loggedIn === true
+  const sheetOpen = nowPlaying && track !== null && loggedIn
+
+  const { go: historyGo, open: historyOpen, route } = history
+  // Going anywhere in the browser part brings it to the front.
+  const nav = useMemo<Nav>(
+    () => ({
+      route,
+      go(next) {
+        historyGo(next)
+        setNowPlaying(false)
+      },
+      open(uri) {
+        historyOpen(uri)
+        setNowPlaying(false)
+      }
+    }),
+    [route, historyGo, historyOpen]
+  )
+
+  const setMini = useCallback((on: boolean) => {
+    setMiniState(on)
+    setSettingsOpen(false)
+    void engine.shell.miniPlayer(on).catch(() => setMiniState(false))
+  }, [])
+
+  // Spotify's own window is only needed while logged out.
+  useEffect(() => {
+    if (status.loggedIn !== null) void engine.showLogin(!status.loggedIn)
+  }, [status.loggedIn])
+
+  useEffect(() => {
+    void engine.shell.setCloseToTray(getSettings().closeToTray)
+  }, [])
+
+  const cover = track?.cover ?? null
+  useEffect(() => {
+    let stale = false
+    if (!cover || !settings.accentFromCover) {
+      applyAccent(null)
+      return
+    }
+    void accentOf(cover).then((rgb) => !stale && applyAccent(rgb))
+    return () => {
+      stale = true
+    }
+  }, [cover, settings.accentFromCover])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const target = e.target instanceof HTMLElement ? e.target : null
+      const typing = !!target?.closest('input, textarea')
+      const ctrl = e.ctrlKey || e.metaKey
+      const key = e.key.toLowerCase()
+      const done = (): void => e.preventDefault()
+
+      if (e.key === 'Escape') {
+        if (settingsOpen) setSettingsOpen(false)
+        else if (sheetOpen) setNowPlaying(false)
+        return
+      }
+      if (!loggedIn) return
+      if (ctrl && key === 'k') return done(), nav.go({ view: 'search' })
+      if (ctrl && key === 'l') return done(), setNowPlaying((v) => !v)
+      if (ctrl && key === 'm') return done(), setMini(!mini)
+      if (ctrl && key === ',') return done(), setSettingsOpen((v) => !v)
+      if (e.altKey && e.key === 'ArrowLeft') return done(), history.back()
+      if (e.altKey && e.key === 'ArrowRight') return done(), history.forward()
+      if (typing || !state?.track) return
+
+      if (ctrl && e.key === 'ArrowRight') return done(), run((api) => api.next())
+      if (ctrl && e.key === 'ArrowLeft') return done(), run((api) => api.previous())
+      if (ctrl && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && state.volume !== null) {
+        const volume = Math.min(1, Math.max(0, state.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05)))
+        return done(), run((api) => api.setVolume(volume))
+      }
+      if (ctrl || e.altKey) return
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const to = Math.min(Math.max(position + (e.key === 'ArrowRight' ? 5000 : -5000), 0), state.track.durationMs)
+        return done(), run((api) => api.seek(to))
+      }
+      if (key === 'm' && state.volume !== null) return run((api) => api.setVolume(state.volume === 0 ? 0.6 : 0))
+      if (e.code === 'Space' && !target?.closest('button, [role=slider], [role=switch], [role=radio]')) return done(), toggle()
+    }
+    // The side buttons of a mouse go back and forward, as in a browser.
+    const onMouse = (e: MouseEvent): void => {
+      if (e.button === 3) history.back()
+      else if (e.button === 4) history.forward()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mouseup', onMouse)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('mouseup', onMouse)
+    }
+  })
+
+  const background = <Background cover={cover} image={settings.background} />
+
+  if (mini) {
+    return (
+      <>
+        {background}
+        <MiniPlayer state={state} position={position} onRestore={() => setMini(false)} />
+      </>
+    )
+  }
+
+  if (!loggedIn) {
+    return (
+      <>
+        {background}
+        <TitleBar />
+        <Login waiting={status.loggedIn === null} />
+      </>
+    )
+  }
+
+  return (
+    <NavContext.Provider value={nav}>
+      {background}
+      <TitleBar
+        left={
+          sheetOpen ? (
+            <button type="button" className="icon-btn is-small" aria-label="Now Playing schließen" title="Zu Bibliothek und Suche (Esc)" onClick={() => setNowPlaying(false)}>
+              <ChevronDownIcon size={18} />
+            </button>
+          ) : (
+            <>
+              <button type="button" className="icon-btn is-small" aria-label="Zurück" disabled={!history.canBack} onClick={history.back}>
+                <ChevronLeftIcon size={18} />
+              </button>
+              <button type="button" className="icon-btn is-small" aria-label="Vor" disabled={!history.canForward} onClick={history.forward}>
+                <ChevronRightIcon size={18} />
+              </button>
+            </>
+          )
+        }
+        right={
+          <>
+            <button type="button" className="icon-btn is-small" aria-label="Mini-Player" title="Mini-Player (Strg + M)" onClick={() => setMini(true)}>
+              <MiniPlayerIcon size={18} />
+            </button>
+            <button type="button" className="icon-btn is-small" aria-label="Einstellungen" title="Einstellungen (Strg + ,)" onClick={() => setSettingsOpen(true)}>
+              <GearIcon size={18} />
+            </button>
+          </>
+        }
+      />
+
+      <div className="shell" inert={sheetOpen}>
+        <Sidebar nav={nav} hasTrack={track !== null} onNowPlaying={() => setNowPlaying(true)} />
+        <div className="content" key={routeKey(route)}>
+          {route.view === 'search' && <SearchView />}
+          {route.view === 'library' && <LibraryView />}
+          {route.view === 'list' && <ListView uri={route.uri} />}
+          {route.view === 'artist' && <ArtistView uri={route.uri} />}
+        </div>
+      </div>
+
+      {state && track && <NowPlaying open={sheetOpen} onClose={() => setNowPlaying(false)} state={state} position={position} />}
+
+      <div className="dock">
+        {toast && (
+          <div key={toast.id} className={`toast material-thick${toast.kind === 'error' ? ' is-error' : ''}`} role={toast.kind === 'error' ? 'alert' : 'status'}>
+            {toast.text}
+          </div>
+        )}
+        {status.blocked && (
+          <div className="alert material-thick" role="alert">
+            <WarningIcon size={22} />
+            <div>
+              <strong>Spotify verweigert gerade die Wiedergabe</strong>
+              <p>Titel würden nach wenigen Sekunden überspringen, deshalb wurde pausiert. Eine neue Anmeldung behebt das in der Regel.</p>
+            </div>
+            <button type="button" className="primary" onClick={() => void freshLogin()}>
+              Neu anmelden
+            </button>
+          </div>
+        )}
+        {state && track && <TransportBar state={state} position={position} onExpand={() => setNowPlaying((v) => !v)} />}
+      </div>
+
+      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
+    </NavContext.Provider>
+  )
+}
+
+export default function App() {
+  return (
+    <PlayerProvider>
+      <MenuProvider>
+        <Shell />
+      </MenuProvider>
+    </PlayerProvider>
+  )
+}

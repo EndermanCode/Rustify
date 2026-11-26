@@ -1,0 +1,158 @@
+// Stand-in engine with made-up data, used when the UI runs in a plain browser (design work, screenshots).
+
+import type { ArtistPage, EngineApi, EngineStatus, Entity, PlayerState, Track, TrackList } from '../core/protocol'
+import type { Engine } from './engine'
+
+const PALETTE = [
+  ['#ff4fa3', '#5b2bd9'],
+  ['#22c1c3', '#fdbb2d'],
+  ['#f12711', '#f5af19'],
+  ['#8e2de2', '#4a00e0'],
+  ['#11998e', '#38ef7d'],
+  ['#fc466b', '#3f5efb']
+]
+const cover = (i: number): string => {
+  const [a, b] = PALETTE[i % PALETTE.length]
+  return (
+    'data:image/svg+xml;utf8,' +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="640" height="640" fill="url(#g)"/><circle cx="430" cy="230" r="150" fill="#fff" opacity=".25"/></svg>`
+    )
+  )
+}
+
+const TITLES: [string, string][] = [
+  ['Midnight Boulevard', 'Nova Lane'],
+  ['Paper Planes Over Tokyo', 'The Quiet Hours'],
+  ['Glasshouse', 'Aria Mono'],
+  ['A Very Long Song Title That Should Be Truncated Somewhere', 'An Equally Long Artist Name Feat. Somebody Else'],
+  ['Low Tide', 'Coastline'],
+  ['Neon Rain', 'Violet Hour'],
+  ['Orbit', 'Satellites'],
+  ['Slow Burn', 'Ember'],
+  ['Daylight', 'Morrow'],
+  ['Static Bloom', 'Nova Lane']
+]
+const tracks: Track[] = TITLES.map(([name, artists], i) => ({
+  uri: `spotify:track:mock${i}`,
+  uid: `uid${i}`,
+  name,
+  artists,
+  artistUri: `spotify:artist:mock${i % 5}`,
+  album: `Album ${i + 1}`,
+  albumUri: `spotify:album:mock${i % 4}`,
+  cover: cover(i),
+  durationMs: 180_000 + i * 9000
+}))
+
+const entity = (kind: Entity['kind'], i: number, name: string, subtitle: string): Entity => ({ uri: `spotify:${kind}:mock${i}`, kind, name, subtitle, image: cover(i + 2) })
+const library: Entity[] = [
+  { uri: 'spotify:collection:tracks', kind: 'collection', name: 'Lieblingssongs', subtitle: '412 Songs', image: cover(3) },
+  entity('playlist', 0, 'Late Night Drive', 'Du'),
+  entity('playlist', 1, 'Fokus', 'Du'),
+  entity('playlist', 2, 'Sommer 2026', 'Mara'),
+  entity('album', 0, 'Album 1', 'Nova Lane'),
+  entity('artist', 1, 'The Quiet Hours', 'Künstler'),
+  entity('playlist', 3, 'Eine Playlist mit einem wirklich sehr langen Namen', 'Du')
+]
+
+const list = (uri: string, kind: TrackList['kind'], name: string, subtitle: string): TrackList => ({
+  uri,
+  contextUri: uri,
+  kind,
+  name,
+  subtitle,
+  image: cover(1),
+  tracks,
+  total: 40
+})
+
+const LINES = ['Streetlights hum a quiet tune', 'I count the shadows on the wall', 'Every window holds a different moon', '', 'And we keep driving through it all', 'Midnight boulevard, take me home', 'Where the neon never sleeps alone', 'Hold the wheel and let it go', 'Somewhere past the radio', 'Midnight boulevard']
+
+export function createMockEngine(): Engine {
+  const params = new URLSearchParams(location.search)
+  let state: PlayerState = {
+    track: params.has('idle') ? null : tracks[Number(params.get('track') ?? 0)],
+    isPlaying: !params.has('idle'),
+    positionMs: 41_000,
+    at: Date.now(),
+    shuffle: true,
+    repeat: 'track',
+    volume: 0.64,
+    queue: tracks.slice(1),
+    contextUri: 'spotify:playlist:mock0',
+    activeHere: !params.has('elsewhere'),
+    activeDevice: params.has('elsewhere') ? 'Handy' : 'Web Player',
+    devices: [
+      { id: 'here', name: 'Spotify Reskin', kind: 'computer', active: !params.has('elsewhere'), here: true },
+      { id: 'phone', name: 'Handy', kind: 'phone', active: params.has('elsewhere'), here: false },
+      { id: 'speaker', name: 'Wohnzimmer', kind: 'speaker', active: false, here: false }
+    ]
+  }
+  const status: EngineStatus = { loggedIn: !params.has('login'), ready: true, blocked: params.has('blocked') }
+  const stateHandlers = new Set<(s: PlayerState) => void>()
+  const set = (patch: Partial<PlayerState>): void => {
+    const now = Date.now()
+    const positionMs = state.isPlaying ? state.positionMs + (now - state.at) : state.positionMs
+    state = { ...state, positionMs, at: now, ...patch }
+    stateHandlers.forEach((h) => h(state))
+  }
+  const later = <T>(value: T): Promise<T> => new Promise((r) => setTimeout(() => r(value), 150))
+
+  const api: EngineApi = {
+    search: () => later({ tracks: tracks.slice(0, 6), artists: [0, 1, 2, 3, 4].map((i) => entity('artist', i, TITLES[i][1], 'Künstler')), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, TITLES[i][1])), playlists: library.filter((e) => e.kind === 'playlist') }),
+    library: () => later(library),
+    playlist: (uri) => later(list(uri, uri.includes('collection') ? 'collection' : 'playlist', uri.includes('collection') ? 'Lieblingssongs' : 'Late Night Drive', 'Du')),
+    album: (uri) => later(list(uri, 'album', 'Album 1', 'Nova Lane · 2025')),
+    moreTracks: (_uri, offset) => later(offset < 30 ? tracks.map((t, i) => ({ ...t, uid: `more${offset + i}` })) : []),
+    artist: (uri) => later<ArtistPage>({ uri, name: 'Nova Lane', image: cover(4), topTracks: tracks.slice(0, 5), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, String(2022 + i))) }),
+    lyrics: () => later(params.has('nolyrics') ? null : { synced: true, lines: LINES.map((text, i) => ({ t: 20_000 + i * 5000, text })) }),
+    async play(request) {
+      const track = tracks.find((t) => t.uri === (request.trackUri ?? request.contextUri)) ?? tracks[0]
+      set({ track, isPlaying: true, positionMs: 0, contextUri: request.contextUri, activeHere: true })
+    },
+    async queueAdd(uri) {
+      const track = tracks.find((t) => t.uri === uri)
+      if (track) set({ queue: [track, ...state.queue] })
+    },
+    toggle: async () => set({ isPlaying: !state.isPlaying }),
+    pause: async () => set({ isPlaying: false }),
+    next: async () => set({ track: state.queue[0] ?? state.track, queue: state.queue.slice(1), positionMs: 0 }),
+    previous: async () => set({ positionMs: 0 }),
+    seek: async (ms) => set({ positionMs: ms }),
+    setShuffle: async (shuffle) => set({ shuffle }),
+    setRepeat: async (repeat) => set({ repeat }),
+    setVolume: async (volume) => set({ volume }),
+    takeOver: async () => set({ activeHere: true, devices: state.devices.map((d) => ({ ...d, active: d.here })) }),
+    transferTo: async (id) => set({ activeHere: id === 'here', activeDevice: state.devices.find((d) => d.id === id)?.name ?? null, devices: state.devices.map((d) => ({ ...d, active: d.id === id })) }),
+    playlistAdd: () => later(undefined),
+    playlistRemove: () => later(undefined),
+    likedAdd: () => later(undefined),
+    likedRemove: () => later(undefined),
+    logout: async () => {}
+  }
+
+  return {
+    api,
+    onState(handler) {
+      stateHandlers.add(handler)
+      setTimeout(() => handler(state), 0)
+      return () => stateHandlers.delete(handler)
+    },
+    onStatus(handler) {
+      setTimeout(() => handler(status), 0)
+      return () => {}
+    },
+    showLogin: async () => {},
+    shell: {
+      native: params.has('chrome'),
+      minimize() {},
+      toggleMaximize() {},
+      close() {},
+      miniPlayer: async () => {},
+      setCloseToTray: async () => {},
+      resetSession: async () => {},
+      version: async () => 'Vorschau'
+    }
+  }
+}

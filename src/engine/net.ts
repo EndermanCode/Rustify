@@ -1,0 +1,265 @@
+// Observes the web player's own traffic. Nothing is modified: requests pass through untouched,
+// and the engine only learns from them what it needs to talk to the same interfaces itself.
+//
+// IMPORTANT: never call Spotify's public Web API (api.spotify.com/v1) from here. Doing so with the
+// web player's session makes Spotify refuse DRM licences for it until the user logs in again.
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any
+
+interface GqlTemplate {
+  url: string
+  body: Json
+}
+
+export const session = {
+  /** Regional host of the player interfaces, e.g. https://gew4-spclient.spotify.com */
+  spclient: null as string | null,
+  /** Headers of the page's latest authenticated request to spclient / the GraphQL host. */
+  spHeaders: null as Record<string, string> | null,
+  gqlHeaders: null as Record<string, string> | null,
+  deviceId: null as string | null,
+  loggedIn: null as boolean | null,
+  cluster: null as Json,
+  templates: {} as Record<string, GqlTemplate>,
+  /** Diagnostics: the last player command the page itself sent. */
+  lastPageCommand: null as Json,
+  clusterUpdates: 0,
+  /** DRM licence answers: Spotify skips a track whenever one is denied. */
+  licences: { ok: 0, denied: 0 },
+  /** Denied licences in a row, with no granted one in between. */
+  denialStreak: 0,
+  mediaElements: new Set<HTMLMediaElement>(),
+  actionHandlers: {} as Record<string, MediaSessionActionHandler | null>
+}
+
+type Waiter = { op: string; resolve(data: Json): void }
+const waiters = new Set<Waiter>()
+const listeners = { cluster: () => {}, status: () => {}, licence: () => {}, media: () => {} }
+
+export function onChange(kind: keyof typeof listeners, fn: () => void): void {
+  listeners[kind] = fn
+}
+
+/** Resolves with the `data` of the next answer the page itself receives for this GraphQL operation. */
+export function nextAnswer(op: string, timeoutMs: number): Promise<Json> {
+  return new Promise((resolve, reject) => {
+    const waiter: Waiter = {
+      op,
+      resolve(data) {
+        clearTimeout(timer)
+        waiters.delete(waiter)
+        resolve(data)
+      }
+    }
+    const timer = setTimeout(() => {
+      waiters.delete(waiter)
+      reject(new Error(`Spotify hat nicht geantwortet (${op})`))
+    }, timeoutMs)
+    waiters.add(waiter)
+  })
+}
+
+export const pageFetch: typeof fetch = window.fetch.bind(window)
+
+const KEEP = ['authorization', 'client-token', 'app-platform', 'spotify-app-version', 'accept-language']
+
+function headerObject(headers: HeadersInit | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!headers) return out
+  const add = (key: string, value: string): void => {
+    if (KEEP.includes(key.toLowerCase())) out[key.toLowerCase()] = value
+  }
+  if (headers instanceof Headers) headers.forEach((v, k) => add(k, v))
+  else if (Array.isArray(headers)) for (const [k, v] of headers) add(k, v)
+  else for (const [k, v] of Object.entries(headers)) add(k, v)
+  return out
+}
+
+function setCluster(cluster: Json): void {
+  if (!cluster?.player_state) return
+  session.cluster = cluster
+  session.clusterUpdates++
+  listeners.cluster()
+}
+
+export function setLoggedIn(value: boolean): void {
+  if (session.loggedIn === value) return
+  session.loggedIn = value
+  listeners.status()
+}
+
+function observe(url: URL, headers: Record<string, string>, body: string | null, answer: Promise<Response>): void {
+  const host = url.hostname
+  const path = url.pathname
+
+  if (host === 'open.spotify.com' && path.startsWith('/api/token')) {
+    answer.then(async (res) => {
+      const json = await res.clone().json()
+      setLoggedIn(json?.isAnonymous === false)
+    }).catch(() => {})
+    return
+  }
+
+  if (host === 'api-partner.spotify.com' && path.includes('pathfinder')) {
+    if (headers.authorization) session.gqlHeaders = headers
+    let parsed: Json = null
+    try {
+      parsed = body ? JSON.parse(body) : null
+    } catch {
+      return
+    }
+    const op: string | undefined = parsed?.operationName
+    if (!op) return
+    session.templates[op] = { url: url.toString(), body: parsed }
+    // Only a logged-in page asks for the user's library and account.
+    if (op === 'libraryV3' || op === 'accountAttributes') setLoggedIn(true)
+    answer.then(async (res) => {
+      if (!res.ok) return
+      const waiting = [...waiters].filter((w) => w.op === op)
+      if (waiting.length === 0) return
+      const json = await res.clone().json()
+      for (const w of waiting) w.resolve(json?.data)
+    }).catch(() => {})
+    return
+  }
+
+  if (path.includes('/widevine-license/') && path.endsWith('/license')) {
+    answer
+      .then((res) => {
+        if (res.ok) {
+          session.licences.ok++
+          session.denialStreak = 0
+        } else {
+          session.licences.denied++
+          session.denialStreak++
+        }
+        listeners.licence()
+      })
+      .catch(() => {})
+    return
+  }
+
+  if (host.endsWith('spclient.spotify.com') || host === 'spclient.wg.spotify.com') {
+    // Note: guests also send a token here, so this says nothing about being logged in.
+    if (headers.authorization) session.spHeaders = headers
+    if (path.includes('/connect-state/') || path.includes('/track-playback/')) {
+      if (host !== 'spclient.wg.spotify.com') session.spclient = url.origin
+      const ids = /\/from\/([0-9a-f]{40})\/to\//.exec(path)
+      if (ids) session.deviceId = ids[1]
+      if (path.endsWith('/track-playback/v1/devices') && body) {
+        try {
+          const id = JSON.parse(body)?.device?.device_id
+          if (typeof id === 'string') session.deviceId = id
+        } catch {
+          /* not JSON */
+        }
+      }
+      if (path.includes('/player/command/') && body) {
+        try {
+          session.lastPageCommand = JSON.parse(body)?.command
+        } catch {
+          /* not JSON */
+        }
+      }
+      if (path.includes('/connect-state/')) {
+        answer.then(async (res) => {
+          const json = await res.clone().json()
+          setCluster(json?.cluster ?? json)
+        }).catch(() => {})
+      }
+      listeners.status()
+    }
+  }
+}
+
+export function installHooks(): void {
+  const original = window.fetch
+  window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const answer = original.apply(this as typeof globalThis, [input, init])
+    try {
+      const request = input instanceof Request ? input : null
+      const url = new URL(request ? request.url : String(input), location.href)
+      if (url.hostname.endsWith('spotify.com')) {
+        const headers = headerObject(init?.headers ?? request?.headers)
+        const body = typeof init?.body === 'string' ? init.body : null
+        observe(url, headers, body, answer)
+      }
+    } catch {
+      /* observing must never break the page */
+    }
+    return answer
+  } as typeof fetch
+
+  // The shared playback state is pushed over a websocket.
+  const Original = window.WebSocket
+  const Wrapped = function (url: string | URL, protocols?: string | string[]): WebSocket {
+    const socket = protocols === undefined ? new Original(url) : new Original(url, protocols)
+    socket.addEventListener('message', (event) => {
+      if (typeof event.data !== 'string' || !event.data.includes('"cluster"')) return
+      try {
+        setCluster(JSON.parse(event.data)?.payloads?.[0]?.cluster)
+      } catch {
+        /* not a cluster update */
+      }
+    })
+    return socket
+  } as unknown as typeof WebSocket
+  Wrapped.prototype = Original.prototype
+  Object.assign(Wrapped, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 })
+  window.WebSocket = Wrapped
+
+  // Remember the media elements and the page's own transport handlers, for precise position and seeking.
+  const play = HTMLMediaElement.prototype.play
+  HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+    if (!session.mediaElements.has(this)) {
+      session.mediaElements.add(this)
+      // Play, pause and seeking happen on the element first; the shared state follows a moment later.
+      for (const type of ['playing', 'pause', 'seeked']) this.addEventListener(type, () => listeners.media())
+    }
+    return play.apply(this)
+  }
+  if (navigator.mediaSession) {
+    const set = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession)
+    navigator.mediaSession.setActionHandler = (action, handler) => {
+      session.actionHandlers[action] = handler
+      set(action, handler)
+    }
+  }
+}
+
+/**
+ * The element playing the song. The page also plays short looping video clips and keeps elements of
+ * earlier tracks around, so the one whose length matches the current track wins; among those, one that
+ * is actually running.
+ * @param durationMs length of the current track, if known
+ */
+export function songElement(durationMs?: number): HTMLMediaElement | null {
+  let best: HTMLMediaElement | null = null
+  let bestScore = -1
+  for (const el of session.mediaElements) {
+    if (!Number.isFinite(el.duration) || el.duration <= 0) continue
+    const matches = durationMs ? Math.abs(el.duration * 1000 - durationMs) < 3000 : true
+    if (durationMs && !matches) continue
+    // Running beats paused; longer beats shorter (clips are short).
+    const score = (el.paused ? 0 : 1e7) + el.duration
+    if (score > bestScore) {
+      best = el
+      bestScore = score
+    }
+  }
+  return best
+}
+
+/** Forgets media elements the page has dropped, so the set does not grow with every track. */
+export function pruneElements(): void {
+  for (const el of session.mediaElements) {
+    if (!el.isConnected && el.paused && !el.currentSrc) session.mediaElements.delete(el)
+  }
+}
+
+/** Makes Spotify's own page go to a route, as if the user had clicked a link. */
+export function navigate(path: string): void {
+  history.pushState({}, '', path)
+  dispatchEvent(new PopStateEvent('popstate', { state: {} }))
+}

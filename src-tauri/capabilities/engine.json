@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "engine",
+  "description": "Spotify's web player. It is remote content, so it may only exchange events with the app.",
+  "windows": ["engine"],
+  "remote": {
+    "urls": ["https://*.spotify.com/*"]
+  },
+  "permissions": ["core:event:default"]
+}

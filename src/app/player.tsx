@@ -1,0 +1,169 @@
+// App-wide access to the engine: live status and playback state, plus `run` for commands.
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { positionAt, type EngineApi, type EngineStatus, type Entity, type PlayerState, type PlayRequest } from '../core/protocol'
+import { engine } from '../platform/engine'
+
+export type SleepTimer = { kind: 'off' } | { kind: 'at'; at: number } | { kind: 'track' }
+
+export interface Toast {
+  id: number
+  text: string
+  kind: 'info' | 'error'
+}
+
+interface PlayerContext {
+  status: EngineStatus
+  state: PlayerState | null
+  api: EngineApi
+  /** Runs a command; a failure is shown as a toast instead of being thrown. `done` is shown on success. */
+  run(action: (api: EngineApi) => Promise<unknown>, done?: string): void
+  /** Starts playback and marks the request as pending until Spotify reports it. */
+  play(request: PlayRequest): void
+  /** Uri of the track or list that was asked for and has not started yet. */
+  pending: string | null
+  /** Play/pause, shown at once instead of after Spotify's confirmation. */
+  toggle(): void
+  toast: Toast | null
+  notify(text: string): void
+  sleep: SleepTimer
+  setSleep(timer: SleepTimer): void
+  /** The user's playlists, albums and artists; loaded once and shared by everything that lists them. */
+  library: Loaded<Entity[]>
+}
+
+const Context = createContext<PlayerContext | null>(null)
+
+const PENDING_TIMEOUT_MS = 8000
+
+export function PlayerProvider({ children }: { children: ReactNode }) {
+  const [status, setStatus] = useState<EngineStatus>({ loggedIn: null, ready: false, blocked: false })
+  const [state, setState] = useState<PlayerState | null>(null)
+  const [toast, setToast] = useState<Toast | null>(null)
+  const [pending, setPending] = useState<string | null>(null)
+  const [sleep, setSleep] = useState<SleepTimer>({ kind: 'off' })
+  const stateRef = useRef(state)
+  stateRef.current = state
+  const toastId = useRef(0)
+
+  useEffect(() => engine.onStatus(setStatus), [])
+  useEffect(() => engine.onState(setState), [])
+
+  const show = useCallback((text: string, kind: Toast['kind']) => setToast({ id: ++toastId.current, text, kind }), [])
+  const notify = useCallback((text: string) => show(text, 'info'), [show])
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), toast.kind === 'error' ? 5000 : 2600)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  const run = useCallback(
+    (action: (api: EngineApi) => Promise<unknown>, done?: string) => {
+      action(engine.api).then(
+        () => done && show(done, 'info'),
+        (err: Error) => show(err.message, 'error')
+      )
+    },
+    [show]
+  )
+
+  const play = useCallback(
+    (request: PlayRequest) => {
+      setPending(request.trackUri ?? request.contextUri)
+      engine.api.play(request).catch((err: Error) => {
+        setPending(null)
+        show(err.message, 'error')
+      })
+    },
+    [show]
+  )
+
+  // The request is no longer pending once Spotify plays it, or after a while in any case.
+  const playingUri = state?.track?.uri
+  const contextUri = state?.contextUri
+  useEffect(() => {
+    if (pending === null) return
+    if (pending === playingUri || pending === contextUri) return setPending(null)
+    const t = setTimeout(() => setPending(null), PENDING_TIMEOUT_MS)
+    return () => clearTimeout(t)
+  }, [pending, playingUri, contextUri])
+
+  const toggle = useCallback(() => {
+    setState((s) => (s ? { ...s, isPlaying: !s.isPlaying, positionMs: positionAt(s, Date.now()), at: Date.now() } : s))
+    run((api) => api.toggle())
+  }, [run])
+
+  useEffect(() => {
+    if (sleep.kind === 'off') return
+    const t = setInterval(() => {
+      const now = Date.now()
+      const s = stateRef.current
+      const due = sleep.kind === 'at' ? now >= sleep.at : !!s?.track && s.isPlaying && positionAt(s, now) >= s.track.durationMs - 1500
+      if (!due) return
+      setSleep({ kind: 'off' })
+      run((api) => api.pause(), 'Sleep-Timer: Wiedergabe pausiert')
+    }, 500)
+    return () => clearInterval(t)
+  }, [sleep, run])
+
+  const [library, setLibrary] = useState<Loaded<Entity[]>>({ status: 'loading' })
+  const loggedIn = status.loggedIn === true
+  useEffect(() => {
+    if (!loggedIn) return
+    let stale = false
+    setLibrary({ status: 'loading' })
+    engine.api.library().then(
+      (data) => !stale && setLibrary({ status: 'ready', data }),
+      (err: Error) => !stale && setLibrary({ status: 'error', message: err.message })
+    )
+    return () => {
+      stale = true
+    }
+  }, [loggedIn])
+
+  const value = useMemo(
+    () => ({ status, state, api: engine.api, run, play, pending, toggle, toast, notify, sleep, setSleep, library }),
+    [status, state, run, play, pending, toggle, toast, notify, sleep, library]
+  )
+  return <Context.Provider value={value}>{children}</Context.Provider>
+}
+
+export function usePlayer(): PlayerContext {
+  const value = useContext(Context)
+  if (!value) throw new Error('usePlayer outside PlayerProvider')
+  return value
+}
+
+/** Current playback position, re-evaluated a few times per second while playing. */
+export function usePosition(state: PlayerState | null, intervalMs = 250): number {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!state?.isPlaying) return
+    const t = setInterval(() => tick((n) => n + 1), intervalMs)
+    return () => clearInterval(t)
+  }, [state?.isPlaying, intervalMs])
+  return state ? positionAt(state, Date.now()) : 0
+}
+
+export type Loaded<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; message: string }
+
+/** Loads data from the engine whenever `key` changes; stale answers are dropped. */
+export function useEngineData<T>(key: string | null, load: (api: EngineApi) => Promise<T>): Loaded<T> {
+  const [result, setResult] = useState<Loaded<T>>({ status: 'loading' })
+  useEffect(() => {
+    if (key === null) return
+    let stale = false
+    setResult({ status: 'loading' })
+    load(engine.api).then(
+      (data) => !stale && setResult({ status: 'ready', data }),
+      (err: Error) => !stale && setResult({ status: 'error', message: err.message })
+    )
+    return () => {
+      stale = true
+    }
+    // `load` is recreated on every render; `key` is what identifies the request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return result
+}

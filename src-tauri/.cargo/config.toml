@@ -1,0 +1,3 @@
+# Build output is several GB; keep it out of the Nextcloud-synced project folder.
+[build]
+target-dir = "C:/Users/User/AppData/Local/spotify-reskin-build/target"

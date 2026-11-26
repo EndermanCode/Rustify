@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Reskin – Machbarkeitstest</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 20px;
+        background: #0b0b10;
+        color: #f2f2f6;
+        font: 14px/1.5 'Segoe UI', system-ui, sans-serif;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 8px;
+      }
+      h2 {
+        font-size: 13px;
+        margin: 18px 0 4px;
+        color: #b9b9c6;
+        font-weight: 600;
+      }
+      button {
+        padding: 8px 14px;
+        margin: 4px 6px 4px 0;
+        border-radius: 999px;
+        border: 1px solid #ffffff33;
+        background: #1a1a24;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      button.primary {
+        background: #1ed760;
+        color: #000;
+        border-color: transparent;
+        font-weight: 700;
+      }
+      #status {
+        font-size: 20px;
+        font-weight: 700;
+        margin: 6px 0;
+      }
+      pre {
+        padding: 12px;
+        border-radius: 12px;
+        background: #14141c;
+        white-space: pre-wrap;
+        word-break: break-word;
+        font: 12px/1.45 Consolas, monospace;
+        max-height: 260px;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Machbarkeitstest, Runde 2</h1>
+
+    <h2>Schritt 1 – im Spotify-Fenster (du bist noch eingeloggt)</h2>
+    <ol style="margin: 4px 0; padding-left: 20px; color: #b9b9c6">
+      <li>Oben nach irgendetwas suchen und einen Song aus den Treffern starten.</li>
+      <li>Eine deiner Playlists öffnen und daraus einen Song starten.</li>
+      <li>Bei einem Song über „…“ → „Zur Warteschlange hinzufügen“ wählen.</li>
+      <li>Je einmal Shuffle, Weiter und die Lautstärke bedienen.</li>
+    </ol>
+    <button data-cmd="toggle">Pause / Weiter (von hier aus)</button>
+
+    <h2>Schritt 2 – Spotify-Fenster ausblenden; jeweils ca. 20 Sekunden hören, ob der Ton weiterläuft</h2>
+    <button data-mode="hide">A: Verstecken</button>
+    <button data-mode="offscreen">B: Aus dem Bild schieben</button>
+    <button data-mode="minimize">C: Minimieren</button>
+    <button data-mode="show">Wieder zeigen</button>
+
+    <h2>Live-Anzeige vom Spotify-Fenster</h2>
+    <div id="status">Warte auf Meldungen …</div>
+    <pre id="out"></pre>
+
+    <script>
+      const { invoke } = window.__TAURI__.core
+      const { listen, emit } = window.__TAURI__.event
+      for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => invoke('set_engine_mode', { mode: b.dataset.mode })
+      for (const b of document.querySelectorAll('[data-cmd]')) b.onclick = () => emit('spike-cmd', { cmd: b.dataset.cmd })
+
+      let last = 0
+      listen('spike', (event) => {
+        last = Date.now()
+        const s = event.payload
+        const m = s.media ?? {}
+        document.getElementById('out').textContent = [
+          `Titel: ${m.title ?? '–'}`,
+          `Position: ${m.position ?? '–'} / ${m.duration ?? '–'} s · ${m.paused === false ? 'spielt' : 'steht'}`,
+          `Lizenzen ok: ${s.licences.filter((l) => l.status === 200).length} von ${s.licences.length}`,
+          `Sitzung: ${s.hasToken ? 'ja' : 'nein'} · Gerät: ${s.deviceId ?? '–'}`,
+          '',
+          `Mitgeschnittene Abfragen: ${Object.keys(s.recon?.ops ?? {}).length}`,
+          ...Object.entries(s.recon?.replay ?? {}).map(([k, v]) => `${k}: ${v.status}`)
+        ].join('\n')
+      })
+      setInterval(() => {
+        const age = last ? Math.round((Date.now() - last) / 1000) : null
+        document.getElementById('status').textContent =
+          age === null ? 'Warte auf Meldungen …' : age <= 8 ? `Spotify-Fenster meldet sich (vor ${age} s)` : `Keine Meldung seit ${age} s`
+      }, 1000)
+    </script>
+  </body>
+</html>

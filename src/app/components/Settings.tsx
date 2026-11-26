@@ -1,0 +1,266 @@
+// Settings, shown as a modal panel over the dimmed app.
+
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { engine } from '../../platform/engine'
+import { usePlayer, type SleepTimer } from '../player'
+import { freshLogin } from '../session'
+import { Clock } from './Clock'
+import { backgroundFromFile, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
+
+function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange(value: boolean): void; label: string; hint?: string }) {
+  return (
+    <button type="button" className="setting" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}>
+      <span className="setting-text">
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
+      <span className="switch" aria-hidden="true" />
+    </button>
+  )
+}
+
+function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
+  return (
+    <div className="setting">
+      <span className="setting-text">{label}</span>
+      <div className="segmented" role="radiogroup" aria-label={label}>
+        {options.map(([key, text]) => (
+          <button key={key} type="button" role="radio" aria-checked={key === value} onClick={() => onChange(key)}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="setting-group">
+      <h3>{title}</h3>
+      <div className="setting-list">{children}</div>
+    </section>
+  )
+}
+
+const SLEEP_OPTIONS = [
+  ['off', 'Aus'],
+  ['15', '15 min'],
+  ['30', '30 min'],
+  ['60', '60 min'],
+  ['track', 'Titelende']
+] as const
+type SleepKey = (typeof SLEEP_OPTIONS)[number][0]
+
+const SHORTCUTS: [string, string][] = [
+  ['Leertaste', 'Wiedergabe / Pause'],
+  ['Strg + → / ←', 'Nächster / vorheriger Titel'],
+  ['→ / ←', '5 Sekunden vor / zurück'],
+  ['Strg + ↑ / ↓', 'Lauter / leiser'],
+  ['M', 'Stumm'],
+  ['Strg + K', 'Suche'],
+  ['Strg + L', 'Now Playing ein / aus'],
+  ['Strg + M', 'Mini-Player'],
+  ['Alt + ← / →', 'Zurück / vor'],
+  ['Strg + ,', 'Einstellungen']
+]
+
+export function Settings({ onClose }: { onClose(): void }) {
+  const settings = useSettings()
+  const { sleep, setSleep, run, notify } = usePlayer()
+  const panel = useRef<HTMLDivElement>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [version, setVersion] = useState('')
+  const [sleepKey, setSleepKey] = useState<SleepKey>(sleep.kind === 'track' ? 'track' : 'off')
+
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null
+    panel.current?.focus()
+    void engine.shell.version().then(setVersion, () => {})
+    return () => before?.focus?.()
+  }, [])
+
+  const set = (patch: Partial<SettingsData>): void => {
+    if (!updateSettings(patch)) notify('Das konnte nicht gespeichert werden.')
+  }
+
+  const chooseSleep = (key: SleepKey): void => {
+    setSleepKey(key)
+    const timer: SleepTimer = key === 'off' ? { kind: 'off' } : key === 'track' ? { kind: 'track' } : { kind: 'at', at: Date.now() + Number(key) * 60_000 }
+    setSleep(timer)
+  }
+
+  const chooseBackground = async (picked: File | undefined): Promise<void> => {
+    if (!picked) return
+    try {
+      if (!updateSettings({ background: await backgroundFromFile(picked) })) notify('Das Bild ist zu groß zum Speichern.')
+    } catch {
+      notify('Dieses Bild konnte nicht gelesen werden.')
+    }
+  }
+
+  return (
+    <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={panel} className="modal material-thick" role="dialog" aria-modal="true" aria-label="Einstellungen" tabIndex={-1}>
+        <header className="modal-header">
+          <h2>Einstellungen</h2>
+          <button type="button" className="pill-btn" onClick={onClose}>
+            Fertig
+          </button>
+        </header>
+
+        <div className="modal-body">
+          <Group title="Darstellung">
+            <div className="setting">
+              <span className="setting-text">
+                Hintergrund
+                <small>{settings.background ? 'Eigenes Bild' : 'Cover des aktuellen Titels'}</small>
+              </span>
+              <span className="setting-actions">
+                {settings.background && (
+                  <button type="button" className="pill-btn" onClick={() => set({ background: null })}>
+                    Entfernen
+                  </button>
+                )}
+                <button type="button" className="pill-btn" onClick={() => file.current?.click()}>
+                  Bild wählen …
+                </button>
+                <input
+                  ref={file}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    void chooseBackground(e.target.files?.[0])
+                    e.target.value = ''
+                  }}
+                />
+              </span>
+            </div>
+            <Switch label="Akzentfarbe aus dem Cover" checked={settings.accentFromCover} onChange={(accentFromCover) => set({ accentFromCover })} />
+            <Segmented
+              label="Lyrics-Größe"
+              value={settings.lyricSize}
+              options={[
+                ['s', 'Klein'],
+                ['m', 'Mittel'],
+                ['l', 'Groß']
+              ]}
+              onChange={(lyricSize) => set({ lyricSize })}
+            />
+          </Group>
+
+          <Group title="Uhr">
+            <Switch label="Uhr in Now Playing" checked={settings.showClock} onChange={(showClock) => set({ showClock })} />
+            {settings.showClock && (
+              <>
+                <div className="setting clock-preview">
+                  <Clock preview />
+                </div>
+                <Segmented
+                  label="Stil"
+                  value={settings.clockStyle}
+                  options={[
+                    ['bold', 'Kräftig'],
+                    ['light', 'Leicht'],
+                    ['condensed', 'Schmal'],
+                    ['serif', 'Serif']
+                  ]}
+                  onChange={(clockStyle) => set({ clockStyle })}
+                />
+                <Segmented
+                  label="Größe"
+                  value={settings.clockSize}
+                  options={[
+                    ['s', 'Klein'],
+                    ['m', 'Mittel'],
+                    ['l', 'Groß']
+                  ]}
+                  onChange={(clockSize) => set({ clockSize })}
+                />
+                <Switch label="Sekunden" checked={settings.clockSeconds} onChange={(clockSeconds) => set({ clockSeconds })} />
+                <Switch label="Datum" checked={settings.clockDate} onChange={(clockDate) => set({ clockDate })} />
+              </>
+            )}
+          </Group>
+
+          <Group title="Wiedergabe">
+            <Segmented label="Sleep-Timer" value={sleep.kind === 'off' ? 'off' : sleepKey} options={SLEEP_OPTIONS} onChange={chooseSleep} />
+          </Group>
+
+          <Group title="App">
+            <Switch
+              label="Beim Schließen weiterspielen"
+              hint="Das Fenster verschwindet in den Infobereich neben der Uhr."
+              checked={settings.closeToTray}
+              onChange={(closeToTray) => {
+                set({ closeToTray })
+                void engine.shell.setCloseToTray(closeToTray)
+              }}
+            />
+          </Group>
+
+          <Group title="Konto">
+            <div className="setting">
+              <span className="setting-text">
+                Abmelden
+                <small>Meldet dich bei Spotify ab.</small>
+              </span>
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => {
+                  onClose()
+                  run((api) => api.logout())
+                }}
+              >
+                Abmelden
+              </button>
+            </div>
+            <div className="setting">
+              <span className="setting-text">
+                Sitzung zurücksetzen
+                <small>Hilft, wenn Titel nach wenigen Sekunden überspringen. Du meldest dich danach neu an.</small>
+              </span>
+              {confirmReset ? (
+                <span className="setting-actions">
+                  <button type="button" className="pill-btn" onClick={() => setConfirmReset(false)}>
+                    Abbrechen
+                  </button>
+                  <button
+                    type="button"
+                    className="pill-btn is-danger"
+                    onClick={() => {
+                      onClose()
+                      void freshLogin().catch(() => notify('Die Sitzung konnte nicht zurückgesetzt werden.'))
+                    }}
+                  >
+                    Zurücksetzen
+                  </button>
+                </span>
+              ) : (
+                <button type="button" className="pill-btn" onClick={() => setConfirmReset(true)}>
+                  Zurücksetzen …
+                </button>
+              )}
+            </div>
+          </Group>
+
+          <Group title="Tastenkürzel">
+            <dl className="shortcuts">
+              {SHORTCUTS.map(([keys, what]) => (
+                <div key={keys}>
+                  <dt>{what}</dt>
+                  <dd>{keys}</dd>
+                </div>
+              ))}
+            </dl>
+          </Group>
+
+          {version && <p className="modal-foot">Spotify Reskin {version} · inoffiziell, nicht von Spotify</p>}
+        </div>
+      </div>
+    </div>
+  )
+}

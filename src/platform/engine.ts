@@ -1,0 +1,101 @@
+// The UI's connection to the engine: remote calls over Tauri events, or a mock when run in a plain browser.
+
+import { invoke } from '@tauri-apps/api/core'
+import { getVersion } from '@tauri-apps/api/app'
+import { emit, listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { EVENTS, type EngineApi, type EngineMethod, type EngineStatus, type PlayerState, type RpcReply, type RpcRequest } from '../core/protocol'
+import { createMockEngine } from './mockEngine'
+
+export interface Engine {
+  api: EngineApi
+  onState(handler: (state: PlayerState) => void): () => void
+  onStatus(handler: (status: EngineStatus) => void): () => void
+  /** Shows or hides Spotify's own window, which is only needed for logging in. */
+  showLogin(visible: boolean): Promise<void>
+  shell: Shell
+}
+
+/** What the desktop shell offers beyond playback: the window itself and the Spotify session. */
+export interface Shell {
+  /** False in a plain browser, where there is no window to control. */
+  native: boolean
+  minimize(): void
+  toggleMaximize(): void
+  close(): void
+  /** Shrinks the window to a small always-on-top player, or restores it. */
+  miniPlayer(on: boolean): Promise<void>
+  setCloseToTray(enabled: boolean): Promise<void>
+  /** Forgets the Spotify login and all stored data, giving a brand-new session. */
+  resetSession(): Promise<void>
+  version(): Promise<string>
+}
+
+const CALL_TIMEOUT_MS = 20_000
+
+function createTauriEngine(): Engine {
+  let nextId = 1
+  const pending = new Map<number, { resolve(value: unknown): void; reject(err: Error): void; timer: ReturnType<typeof setTimeout> }>()
+
+  void listen<RpcReply>(EVENTS.reply, ({ payload }) => {
+    const call = pending.get(payload.id)
+    if (!call) return
+    pending.delete(payload.id)
+    clearTimeout(call.timer)
+    if (payload.ok) call.resolve(payload.result)
+    else call.reject(new Error(payload.error ?? 'Unbekannter Fehler'))
+  })
+
+  const call = (method: EngineMethod, args: unknown[]): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      const id = nextId++
+      const timer = setTimeout(() => {
+        pending.delete(id)
+        reject(new Error('Spotify antwortet nicht.'))
+      }, CALL_TIMEOUT_MS)
+      pending.set(id, { resolve, reject, timer })
+      const request: RpcRequest = { id, method, args }
+      emit(EVENTS.call, request).catch(reject)
+    })
+
+  // Every method of EngineApi becomes a remote call of the same name.
+  const api = new Proxy({} as EngineApi, {
+    get: (_target, method: string) => (...args: unknown[]) => call(method as EngineMethod, args)
+  })
+
+  function subscribe<T>(event: string, handler: (payload: T) => void): () => void {
+    let stopped = false
+    let unlisten: (() => void) | undefined
+    void listen<T>(event, ({ payload }) => handler(payload)).then((fn) => {
+      if (stopped) fn()
+      else {
+        unlisten = fn
+        // Ask the engine to repeat what it already announced before this window was listening.
+        void emit(EVENTS.hello)
+      }
+    })
+    return () => {
+      stopped = true
+      unlisten?.()
+    }
+  }
+
+  return {
+    api,
+    onState: (handler) => subscribe(EVENTS.state, handler),
+    onStatus: (handler) => subscribe(EVENTS.status, handler),
+    showLogin: (visible) => invoke('engine_visible', { visible }),
+    shell: {
+      native: true,
+      minimize: () => void getCurrentWindow().minimize(),
+      toggleMaximize: () => void getCurrentWindow().toggleMaximize(),
+      close: () => void getCurrentWindow().close(),
+      miniPlayer: (on) => invoke('mini_player', { on }),
+      setCloseToTray: (enabled) => invoke('set_close_to_tray', { enabled }),
+      resetSession: () => invoke('reset_session'),
+      version: getVersion
+    }
+  }
+}
+
+export const engine: Engine = '__TAURI_INTERNALS__' in window ? createTauriEngine() : createMockEngine()

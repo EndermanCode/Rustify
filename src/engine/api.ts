@@ -1,0 +1,335 @@
+// What the UI can ask for, implemented against the web player's internal interfaces.
+
+import { albumFromGql, artistFromGql, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
+import { kindOf, type EngineApi, type PlayRequest, type RepeatMode } from '../core/protocol'
+import * as mutations from './mutations'
+import { navigate, nextAnswer, pageFetch, session, songElement } from './net'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any
+
+const WG = 'https://spclient.wg.spotify.com'
+const LIKED = 'spotify:collection:tracks'
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const idOf = (uri: string): string => uri.split(':').at(-1) ?? ''
+const routeOf = (uri: string): string => (uri === LIKED ? '/collection/tracks' : '/' + uri.split(':').slice(1).join('/'))
+
+/**
+ * Runs one of Spotify's GraphQL operations. If the page has used the operation before, its request is
+ * repeated with other variables. Otherwise the page is sent to `route`, which makes it run the operation
+ * itself, and that answer is used. Without a route there is no such fallback.
+ */
+async function gql(op: string, route: string | null, setVariables: (variables: Json) => void): Promise<Json> {
+  const template = session.templates[op]
+  if (template && session.gqlHeaders) {
+    const body = structuredClone(template.body)
+    setVariables((body.variables ??= {}))
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await pageFetch(template.url, {
+        method: 'POST',
+        headers: { ...session.gqlHeaders, 'content-type': 'application/json;charset=UTF-8' },
+        body: JSON.stringify(body)
+      })
+      if (res.ok) {
+        const json = await res.json()
+        if (json?.data) return json.data
+        break
+      }
+      if (res.status !== 401) break
+      // Token expired while the page was idle: any navigation makes the page fetch a fresh one.
+      navigate(location.pathname === '/' ? '/search' : '/')
+      await sleep(1500)
+    }
+  }
+  if (route === null) throw new Error('Weitere Titel konnten nicht geladen werden.')
+  const answer = nextAnswer(op, 12_000)
+  // Navigating to the route the page is already on would not trigger a new request.
+  if (location.pathname === route) {
+    navigate('/')
+    await sleep(150)
+  }
+  navigate(route)
+  return answer
+}
+
+async function spFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  if (!session.spHeaders) throw new Error('Spotify-Sitzung noch nicht bereit')
+  return pageFetch(url, { ...init, headers: { ...session.spHeaders, ...(init.body ? { 'content-type': 'application/json' } : {}) } })
+}
+
+/** The device that currently plays, falling back to this app. */
+const target = (): string => session.cluster?.active_device_id || session.deviceId!
+
+async function connect(path: string, method: 'POST' | 'PUT', body: Json, to = target()): Promise<void> {
+  if (!session.spclient || !session.deviceId) throw new Error('Player noch nicht bereit')
+  const res = await spFetch(`${session.spclient}/connect-state/v1/${path}/from/${session.deviceId}/to/${to}`, {
+    method,
+    body: JSON.stringify(body)
+  })
+  if (!res.ok) throw new Error(`Spotify hat den Befehl abgelehnt (${res.status})`)
+}
+
+const command = (body: Json, to?: string): Promise<void> =>
+  connect('player/command', 'POST', { command: { ...body, logging_params: { command_id: crypto.randomUUID().replaceAll('-', '') } } }, to)
+
+const activeHere = (): boolean => !!session.deviceId && session.cluster?.active_device_id === session.deviceId
+
+/** The media element of the track the shared state says is playing. */
+export function currentSong(): HTMLMediaElement | null {
+  const ps = session.cluster?.player_state
+  const duration = Number(ps?.track?.metadata?.duration ?? ps?.duration) || undefined
+  return songElement(duration)
+}
+
+function isPlaying(): boolean {
+  const element = activeHere() ? currentSong() : null
+  if (element) return !element.paused
+  return session.cluster?.player_state?.is_playing === true && session.cluster.player_state.is_paused !== true
+}
+
+/** Presses one of the web player's own transport buttons. */
+function press(testId: string): boolean {
+  const button = document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
+  if (!button || button.disabled) return false
+  button.click()
+  return true
+}
+
+/** Runs the handler the page registered for a hardware media key, if it has one. */
+function mediaKey(action: MediaSessionAction, details: Partial<MediaSessionActionDetails> = {}): boolean {
+  const handler = session.actionHandlers[action]
+  if (!handler) return false
+  try {
+    handler({ action, ...details })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Test hook: which form of "start at this track" the play command uses. */
+export const tuning = { skipTo: 'all' as 'all' | 'uid' | 'uri' | 'index', license: false }
+
+async function sendPlay({ contextUri, trackUri, trackUid, index }: PlayRequest): Promise<void> {
+  const kind = kindOf(contextUri) ?? 'track'
+  const skipTo: Json = {}
+  const use = (key: string): boolean => tuning.skipTo === 'all' || tuning.skipTo === key
+  if (trackUid && use('uid')) skipTo.track_uid = trackUid
+  if (trackUri && use('uri')) skipTo.track_uri = trackUri
+  if (index !== undefined && use('index')) skipTo.track_index = index
+  const license = tuning.license ? session.cluster?.devices?.[session.deviceId!]?.license : undefined
+  await command(
+    {
+      endpoint: 'play',
+      context: { uri: contextUri, url: 'context://' + contextUri, metadata: {} },
+      play_origin: { feature_identifier: kind, feature_version: 'reskin', referrer_identifier: kind },
+      options: { skip_to: skipTo, player_options_override: {}, ...(license ? { license } : {}) }
+    },
+    // Starting something always happens in this app, even if another device was playing.
+    session.deviceId!
+  )
+}
+
+// Every track start makes the web player fetch a DRM licence, and Spotify appears to answer a burst of
+// those by refusing licences altogether. So starts are paced: at most one per START_GAP_MS, and of
+// several requests arriving in that time only the latest is sent.
+const START_GAP_MS = 1200
+const SKIP_GAP_MS = 350
+const REPEAT_WINDOW_MS = 3000
+let lastSent = ''
+let lastStart = 0
+let lastSkip = 0
+let startTimer: ReturnType<typeof setTimeout> | undefined
+let waiting: { request: PlayRequest; done(): void; fail(err: unknown): void } | null = null
+
+function playPaced(request: PlayRequest): Promise<void> {
+  return new Promise((done, fail) => {
+    // A double-click asks for the same thing twice; the second must not restart the track.
+    if (waiting === null && JSON.stringify(request) === lastSent && Date.now() - lastStart < REPEAT_WINDOW_MS) return done()
+    // An older request that has not been sent yet is dropped; its caller is not told off for that.
+    waiting?.done()
+    waiting = { request, done, fail }
+    if (startTimer !== undefined) return
+    startTimer = setTimeout(() => {
+      startTimer = undefined
+      const job = waiting
+      waiting = null
+      if (!job) return
+      lastStart = Date.now()
+      lastSent = JSON.stringify(job.request)
+      sendPlay(job.request).then(job.done, job.fail)
+    }, Math.max(0, lastStart + START_GAP_MS - Date.now()))
+  })
+}
+
+async function skip(direction: 'next' | 'previous'): Promise<void> {
+  const now = Date.now()
+  if (now - lastSkip < SKIP_GAP_MS) return
+  lastSkip = now
+  if (activeHere()) {
+    // The page's own button and media-key handler are the paths a person at the web player would use.
+    if (press(direction === 'next' ? 'control-button-skip-forward' : 'control-button-skip-back')) return
+    if (mediaKey(direction === 'next' ? 'nexttrack' : 'previoustrack')) return
+  }
+  await command({ endpoint: direction === 'next' ? 'skip_next' : 'skip_prev' })
+}
+
+/** Internal uri of the liked songs, learnt from the page when it loads them. */
+let likedUri: string | null = null
+
+export const api: EngineApi = {
+  async search(query) {
+    const q = query.trim()
+    const route = '/search/' + encodeURIComponent(q)
+    const [top, tracks] = await Promise.all([
+      gql('searchTopResultsList', route, (v) => (v.query = q)),
+      // The track tab is a second operation; run it after the first so both can use the same page.
+      (async () => {
+        if (!session.templates.searchTracks) await sleep(900)
+        return gql('searchTracks', route + '/tracks', (v) => {
+          v.searchTerm = q
+          v.offset = 0
+        }).catch(() => null)
+      })()
+    ])
+    return searchFromGql(top, tracks)
+  },
+
+  async library() {
+    return libraryFromGql(
+      await gql('libraryV3', '/collection/playlists', (v) => {
+        v.limit = 100
+        v.offset = 0
+        v.textFilter = ''
+      })
+    )
+  },
+
+  async playlist(uri) {
+    // Liked songs are a playlist whose internal uri is only known to the page, so that one is always navigated.
+    if (uri === LIKED) {
+      const answer = nextAnswer('fetchPlaylist', 12_000)
+      if (location.pathname === '/collection/tracks') navigate('/')
+      await sleep(150)
+      navigate('/collection/tracks')
+      const list = playlistFromGql(await answer, uri)
+      const internal: unknown = session.templates.fetchPlaylist?.body?.variables?.uri
+      likedUri = typeof internal === 'string' ? internal : list.contextUri !== uri ? list.contextUri : null
+      return { ...list, uri, kind: 'collection', name: 'Lieblingssongs' }
+    }
+    return playlistFromGql(
+      await gql('fetchPlaylist', routeOf(uri), (v) => {
+        v.uri = uri
+        v.offset = 0
+        v.limit = 100
+      }),
+      uri
+    )
+  },
+
+  async album(uri) {
+    return albumFromGql(
+      await gql('getAlbum', routeOf(uri), (v) => {
+        v.uri = uri
+        v.offset = 0
+        v.limit = 100
+      })
+    )
+  },
+
+  async moreTracks(uri, offset) {
+    const page = (v: Json, of: string): void => {
+      v.uri = of
+      v.offset = offset
+      v.limit = 100
+    }
+    if (uri.startsWith('spotify:album:')) return albumFromGql(await gql('getAlbum', null, (v) => page(v, uri))).tracks
+    const list = uri === LIKED ? likedUri : uri
+    if (!list) throw new Error('Weitere Titel konnten nicht geladen werden.')
+    return playlistFromGql(await gql('fetchPlaylist', null, (v) => page(v, list)), uri).tracks
+  },
+
+  async artist(uri) {
+    return artistFromGql(await gql('queryArtistOverview', routeOf(uri), (v) => (v.uri = uri)))
+  },
+
+  async lyrics(trackUri) {
+    const res = await spFetch(`${WG}/color-lyrics/v2/track/${idOf(trackUri)}?format=json&vocalRemoval=false&market=from_token`)
+    if (!res.ok) return null
+    return lyricsFromJson(await res.json())
+  },
+
+  play: playPaced,
+
+  queueAdd: (trackUri) => command({ endpoint: 'add_to_queue', track: { uri: trackUri, metadata: { is_queued: 'true' }, provider: 'queue' } }),
+
+  async toggle() {
+    // The web player ignores a remote "resume" aimed at itself, so its own controls are used while it is
+    // the active device. Other devices are controlled by command.
+    if (activeHere()) {
+      const playing = isPlaying()
+      if (press('control-button-playpause')) return
+      if (mediaKey(playing ? 'pause' : 'play')) return
+    }
+    await command({ endpoint: isPlaying() ? 'pause' : 'resume' })
+  },
+
+  async pause() {
+    // What the web player intends, which matters while a track is still loading and no audio runs yet.
+    const intends = session.cluster?.player_state?.is_playing === true && session.cluster.player_state.is_paused !== true
+    if (activeHere()) {
+      // The media-key handler only ever pauses, so it is safe even if nothing is playing.
+      if (mediaKey('pause')) return
+      // The button toggles, so it is pressed only when the player is known to be playing.
+      if ((isPlaying() || intends) && press('control-button-playpause')) return
+      currentSong()?.pause()
+      return
+    }
+    if (intends) await command({ endpoint: 'pause' })
+  },
+
+  next: () => skip('next'),
+  previous: () => skip('previous'),
+
+  async seek(ms) {
+    const position = Math.max(0, Math.round(ms))
+    if (!activeHere()) return command({ endpoint: 'seek_to', value: position })
+    // A remote seek aimed at itself is ignored by the web player. Its media-key handler is the page's
+    // own seek, which also fetches the audio for the new position; moving the media element directly is
+    // only the fallback, because the page does not expect that and can stall on unbuffered audio.
+    const element = currentSong() ?? songElement()
+    if (mediaKey('seekto', { seekTime: position / 1000 })) {
+      if (!element) return
+      await sleep(600)
+      if (Math.abs(element.currentTime * 1000 - position) < 3000) return
+    }
+    if (element) {
+      element.currentTime = position / 1000
+      return
+    }
+    await command({ endpoint: 'seek_to', value: position })
+  },
+
+  setShuffle: (on) => command({ endpoint: 'set_shuffling_context', value: on }),
+
+  setRepeat: (mode: RepeatMode) =>
+    command({ endpoint: 'set_options', repeating_context: mode !== 'off', repeating_track: mode === 'track' }),
+
+  async setVolume(volume) {
+    const clamped = Math.min(1, Math.max(0, volume))
+    await connect('connect/volume', 'PUT', { volume: Math.round(clamped * 65535) })
+  },
+
+  takeOver: () => connect('connect/transfer', 'POST', { transfer_options: { restore_paused: 'restore' } }, session.deviceId!),
+
+  transferTo: (deviceId) => connect('connect/transfer', 'POST', { transfer_options: { restore_paused: 'restore' } }, deviceId),
+
+  playlistAdd: mutations.playlistAdd,
+  playlistRemove: mutations.playlistRemove,
+  likedAdd: mutations.likedAdd,
+  likedRemove: mutations.likedRemove,
+
+  async logout() {
+    location.href = 'https://accounts.spotify.com/logout?continue=' + encodeURIComponent('https://open.spotify.com/')
+  }
+}

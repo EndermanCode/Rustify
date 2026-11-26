@@ -1,0 +1,166 @@
+// Context menus and popovers. They grow out of the point or button that opened them.
+
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { CheckIcon, ChevronRightIcon } from './icons'
+
+export interface MenuItem {
+  label: string
+  detail?: string
+  icon?: ReactNode
+  checked?: boolean
+  disabled?: boolean
+  onSelect?(): void
+  /** Choosing the item shows these items in place of the menu, under the item's label as title. */
+  submenu?: MenuItem[]
+}
+
+interface Anchor {
+  x: number
+  y: number
+  /** Which way the menu opens from the anchor point. */
+  grow: 'down' | 'up'
+  align: 'start' | 'end'
+}
+
+interface OpenMenu {
+  anchor: Anchor
+  title?: string
+  items: MenuItem[]
+  returnFocus: HTMLElement | null
+}
+
+interface MenuApi {
+  /** Opens a menu at the pointer, for a right-click. */
+  openAt(event: { clientX: number; clientY: number; preventDefault(): void }, items: MenuItem[]): void
+  /** Opens a menu attached to a button. */
+  openFrom(button: HTMLElement, items: MenuItem[], options?: { title?: string; grow?: 'down' | 'up' }): void
+}
+
+const Context = createContext<MenuApi | null>(null)
+
+export function useMenu(): MenuApi {
+  const value = useContext(Context)
+  if (!value) throw new Error('useMenu outside MenuProvider')
+  return value
+}
+
+const MARGIN = 8
+
+function MenuSurface({ menu, onClose }: { menu: OpenMenu; onClose(): void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' })
+  const [sub, setSub] = useState<{ title: string; items: MenuItem[] } | null>(null)
+  const title = sub?.title ?? menu.title
+  const items = sub?.items ?? menu.items
+
+  // Place the menu once its size is known, keeping it inside the window.
+  useLayoutEffect(() => {
+    const el = ref.current!
+    const { width, height } = el.getBoundingClientRect()
+    const { x, y, grow, align } = menu.anchor
+    const up = grow === 'up' ? y - height >= MARGIN : y + height > innerHeight - MARGIN && y - height >= MARGIN
+    const end = align === 'end' ? x - width >= MARGIN : x + width > innerWidth - MARGIN
+    const left = Math.min(Math.max(end ? x - width : x, MARGIN), innerWidth - width - MARGIN)
+    const top = Math.min(Math.max(up ? y - height : y, MARGIN), innerHeight - height - MARGIN)
+    setStyle({ left, top, transformOrigin: `${end ? 'right' : 'left'} ${up ? 'bottom' : 'top'}` })
+    el.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
+  }, [menu, sub])
+
+  useEffect(() => {
+    const close = (): void => onClose()
+    const onPointer = (e: PointerEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) onClose()
+    }
+    window.addEventListener('pointerdown', onPointer, true)
+    window.addEventListener('resize', close)
+    window.addEventListener('blur', close)
+    window.addEventListener('wheel', close, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', onPointer, true)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('blur', close)
+      window.removeEventListener('wheel', close)
+    }
+  }, [onClose])
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const items = [...ref.current!.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)')]
+    const index = items.indexOf(document.activeElement as HTMLElement)
+    items[(index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
+  }
+
+  return (
+    <div ref={ref} key={sub ? 'sub' : 'top'} className="menu" role="menu" aria-label={title} style={style} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
+      {title && <p className="menu-title">{title}</p>}
+      {items.length === 0 && <p className="menu-title">Nichts vorhanden</p>}
+      {items.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+          aria-checked={item.checked}
+          disabled={item.disabled}
+          onClick={() => {
+            if (item.submenu) return setSub({ title: item.label, items: item.submenu })
+            onClose()
+            item.onSelect?.()
+          }}
+        >
+          {item.icon && <span className="menu-icon">{item.icon}</span>}
+          <span className="menu-label">
+            {item.label}
+            {item.detail && <small>{item.detail}</small>}
+          </span>
+          {item.checked && <CheckIcon size={16} />}
+          {item.submenu && <ChevronRightIcon size={16} />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function MenuProvider({ children }: { children: ReactNode }) {
+  const [menu, setMenu] = useState<OpenMenu | null>(null)
+  const menuRef = useRef(menu)
+  menuRef.current = menu
+
+  const close = useCallback(() => {
+    menuRef.current?.returnFocus?.focus({ preventScroll: true })
+    setMenu(null)
+  }, [])
+
+  const api = useMemo<MenuApi>(
+    () => ({
+      openAt(event, items) {
+        event.preventDefault()
+        setMenu({ anchor: { x: event.clientX, y: event.clientY, grow: 'down', align: 'start' }, items, returnFocus: null })
+      },
+      openFrom(button, items, options = {}) {
+        const rect = button.getBoundingClientRect()
+        const grow = options.grow ?? 'down'
+        setMenu({
+          anchor: { x: rect.right, y: grow === 'up' ? rect.top - 8 : rect.bottom + 6, grow, align: 'end' },
+          title: options.title,
+          items,
+          returnFocus: button
+        })
+      }
+    }),
+    []
+  )
+
+  return (
+    <Context.Provider value={api}>
+      {children}
+      {menu && <MenuSurface menu={menu} onClose={close} />}
+    </Context.Provider>
+  )
+}

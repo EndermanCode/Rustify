@@ -1,0 +1,208 @@
+// The browsing views: search, library, track lists (playlist / album / liked songs) and artist pages.
+
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import type { Track, TrackList } from '../../core/protocol'
+import { engine } from '../../platform/engine'
+import { NoteIcon, PlayIcon, SearchIcon } from '../components/icons'
+import { Cards, Loading, TrackRows } from '../components/lists'
+import { useEngineData, usePlayer } from '../player'
+
+/** The search text survives leaving the search view and coming back. */
+let lastSearch = ''
+
+export function SearchView() {
+  const { play } = usePlayer()
+  const [text, setText] = useState(lastSearch)
+  const [query, setQuery] = useState(lastSearch.trim())
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => inputRef.current?.select(), [])
+  // Search as you type, but only once typing pauses.
+  useEffect(() => {
+    lastSearch = text
+    const t = setTimeout(() => setQuery(text.trim()), 400)
+    return () => clearTimeout(t)
+  }, [text])
+
+  const result = useEngineData(query || null, (api) => api.search(query))
+
+  return (
+    <div className="view">
+      <label className="search-input">
+        <SearchIcon size={20} />
+        <input ref={inputRef} value={text} placeholder="Songs, Künstler, Alben und Playlists" spellCheck={false} onChange={(e) => setText(e.target.value)} />
+      </label>
+      {!query ? (
+        <p className="view-status">Wonach möchtest du suchen?</p>
+      ) : result.status !== 'ready' ? (
+        <Loading result={result} />
+      ) : result.data.tracks.length + result.data.artists.length + result.data.albums.length + result.data.playlists.length === 0 ? (
+        <p className="view-status">Nichts gefunden für „{query}“.</p>
+      ) : (
+        <>
+          {result.data.tracks.length > 0 && (
+            <section>
+              <h2>Songs</h2>
+              <TrackRows tracks={result.data.tracks.slice(0, 8)} onPlay={(track) => play({ contextUri: track.uri })} showAlbum />
+            </section>
+          )}
+          {(['artists', 'albums', 'playlists'] as const).map(
+            (group) =>
+              result.data[group].length > 0 && (
+                <section key={group}>
+                  <h2>{group === 'artists' ? 'Künstler' : group === 'albums' ? 'Alben' : 'Playlists'}</h2>
+                  <Cards items={result.data[group].slice(0, 12)} />
+                </section>
+              )
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+export function LibraryView() {
+  const { library: result } = usePlayer()
+  return (
+    <div className="view">
+      <h1 className="view-title">Bibliothek</h1>
+      {result.status !== 'ready' ? <Loading result={result} /> : result.data.length === 0 ? <p className="view-status">Deine Bibliothek ist leer.</p> : <Cards items={result.data} />}
+    </div>
+  )
+}
+
+function Header({ image, round, kicker, title, subtitle, onPlay, pending }: { image: string | null; round?: boolean; kicker: string; title: string; subtitle: string; onPlay?(): void; pending?: boolean }) {
+  return (
+    <header className="view-header">
+      <span className={`view-art${round ? ' is-round' : ''}`}>{image ? <img src={image} alt="" draggable={false} /> : <NoteIcon size={56} />}</span>
+      <div>
+        <p className="kicker">{kicker}</p>
+        <h1>{title}</h1>
+        {subtitle && <p className="view-sub">{subtitle}</p>}
+        {onPlay && (
+          <button type="button" className="primary" onClick={onPlay}>
+            {pending ? <span className="spinner" /> : <PlayIcon size={16} />} Abspielen
+          </button>
+        )}
+      </div>
+    </header>
+  )
+}
+
+const KICKER: Record<TrackList['kind'], string> = { album: 'Album', playlist: 'Playlist', collection: 'Playlist', artist: 'Künstler', track: 'Titel' }
+
+/** Loads the rest of a long list page by page, as the end of the list scrolls into view. */
+function useMoreTracks(list: TrackList | null): { extra: Track[]; state: 'idle' | 'loading' | 'done' | 'error'; sentinel: RefObject<HTMLDivElement | null>; retry(): void } {
+  const [extra, setExtra] = useState<Track[]>([])
+  const [state, setState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
+  const sentinel = useRef<HTMLDivElement>(null)
+  const loaded = (list?.tracks.length ?? 0) + extra.length
+  const more = list !== null && loaded < list.total && state !== 'done'
+
+  const load = (): void => {
+    if (!list || state === 'loading') return
+    setState('loading')
+    engine.api.moreTracks(list.uri, loaded).then(
+      (tracks) => {
+        setExtra((old) => [...old, ...tracks])
+        setState(tracks.length === 0 ? 'done' : 'idle')
+      },
+      () => setState('error')
+    )
+  }
+  const loadRef = useRef(load)
+  loadRef.current = load
+
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el || !more || state !== 'idle') return
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadRef.current(), { rootMargin: '600px' })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [more, state, loaded])
+
+  return { extra, state: more ? state : 'done', sentinel, retry: load }
+}
+
+export function ListView({ uri }: { uri: string }) {
+  const { play, pending, api, notify } = usePlayer()
+  // Entries removed here disappear at once; Spotify's own list no longer has them either.
+  const [removed, setRemoved] = useState<ReadonlySet<Track>>(new Set())
+  const isAlbum = uri.startsWith('spotify:album:')
+  const result = useEngineData(uri, (api) => (isAlbum ? api.album(uri) : api.playlist(uri)))
+  const list = result.status === 'ready' ? result.data : null
+  const more = useMoreTracks(list)
+  if (!list) return <div className="view">{result.status !== 'ready' && <Loading result={result} />}</div>
+  const tracks = [...list.tracks, ...more.extra].filter((track) => !removed.has(track))
+  const liked = list.kind === 'collection'
+  const canRemove = liked || (list.kind === 'playlist' && list.editable !== false)
+  const remove = (track: Track): void => {
+    const done = liked ? api.likedRemove([track.uri]) : api.playlistRemove(list.contextUri, [{ uri: track.uri, uid: track.uid }])
+    done.then(
+      () => {
+        setRemoved((old) => new Set(old).add(track))
+        notify(liked ? 'Aus Lieblingssongs entfernt' : `Aus „${list.name}“ entfernt`)
+      },
+      (err: Error) => notify(err.message)
+    )
+  }
+
+  return (
+    <div className="view">
+      <Header
+        image={list.image}
+        kicker={KICKER[list.kind]}
+        title={list.name}
+        subtitle={[list.subtitle, `${Math.max(0, list.total - removed.size)} Titel`].filter(Boolean).join(' · ')}
+        pending={pending === list.contextUri}
+        onPlay={tracks.length > 0 ? () => play({ contextUri: list.contextUri }) : undefined}
+      />
+      <TrackRows
+        tracks={tracks}
+        numbered={isAlbum}
+        showAlbum={!isAlbum}
+        menuExtra={canRemove ? (track) => [{ label: liked ? 'Aus Lieblingssongs entfernen' : 'Aus dieser Playlist entfernen', onSelect: () => remove(track) }] : undefined}
+        onPlay={(track, index) => play({ contextUri: list.contextUri, trackUri: track.uri, trackUid: track.uid, index })} />
+      <div ref={more.sentinel} className="view-more">
+        {more.state === 'loading' && (
+          <p className="view-status" role="status">
+            <span className="spinner" /> Lädt weitere Titel …
+          </p>
+        )}
+        {more.state === 'error' && (
+          <p className="view-status">
+            Die weiteren Titel konnten nicht geladen werden. „Abspielen“ spielt trotzdem die ganze Liste.{' '}
+            <button type="button" className="pill-btn" onClick={more.retry}>
+              Nochmal versuchen
+            </button>
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function ArtistView({ uri }: { uri: string }) {
+  const { play, pending } = usePlayer()
+  const result = useEngineData(uri, (api) => api.artist(uri))
+  if (result.status !== 'ready') return <div className="view"><Loading result={result} /></div>
+  const artist = result.data
+
+  return (
+    <div className="view">
+      <Header image={artist.image} round kicker="Künstler" title={artist.name} subtitle="" pending={pending === artist.uri} onPlay={() => play({ contextUri: artist.uri })} />
+      {artist.topTracks.length > 0 && (
+        <section>
+          <h2>Beliebt</h2>
+          <TrackRows tracks={artist.topTracks} onPlay={(track) => play({ contextUri: track.uri })} showAlbum />
+        </section>
+      )}
+      {artist.albums.length > 0 && (
+        <section>
+          <h2>Veröffentlichungen</h2>
+          <Cards items={artist.albums} />
+        </section>
+      )}
+    </div>
+  )
+}

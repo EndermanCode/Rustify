@@ -1,0 +1,196 @@
+// Contract between the UI window and the engine script running inside Spotify's web player.
+
+export interface Track {
+  uri: string
+  /** Position marker inside a playlist; needed to start playback at exactly this entry. */
+  uid?: string
+  name: string
+  artists: string
+  artistUri?: string
+  album: string
+  albumUri?: string
+  cover: string | null
+  durationMs: number
+}
+
+export type RepeatMode = 'off' | 'context' | 'track'
+
+/** A Spotify Connect device of the user: this app, a phone, a speaker … */
+export interface Device {
+  id: string
+  name: string
+  kind: 'computer' | 'phone' | 'speaker' | 'tv' | 'other'
+  active: boolean
+  /** This app itself. */
+  here: boolean
+}
+
+export interface PlayerState {
+  track: Track | null
+  isPlaying: boolean
+  positionMs: number
+  /** `Date.now()` at which `positionMs` was valid. Both windows share the machine clock. */
+  at: number
+  shuffle: boolean
+  repeat: RepeatMode
+  /** 0..1, or null when unknown. */
+  volume: number | null
+  queue: Track[]
+  contextUri: string | null
+  /** False while another Spotify device (phone, desktop app) is the one playing. */
+  activeHere: boolean
+  activeDevice: string | null
+  devices: Device[]
+}
+
+export interface EngineStatus {
+  /** null until the engine knows. */
+  loggedIn: boolean | null
+  /** The web player has registered as a Spotify device and can take commands. */
+  ready: boolean
+  /**
+   * Spotify is refusing playback licences for this session, which makes every track skip after a few
+   * seconds. The engine pauses instead of letting that run; a fresh login lifts the block.
+   */
+  blocked: boolean
+}
+
+export type EntityKind = 'track' | 'artist' | 'album' | 'playlist' | 'collection'
+
+/** A card in search results or the library. */
+export interface Entity {
+  uri: string
+  kind: EntityKind
+  name: string
+  subtitle: string
+  image: string | null
+  /** For playlists: whether the user may add and remove tracks. Undefined when Spotify did not say. */
+  editable?: boolean
+}
+
+export interface SearchResults {
+  tracks: Track[]
+  artists: Entity[]
+  albums: Entity[]
+  playlists: Entity[]
+}
+
+export interface TrackList {
+  uri: string
+  /** What to hand to the player to play this list; differs from `uri` for the liked songs. */
+  contextUri: string
+  kind: EntityKind
+  name: string
+  subtitle: string
+  image: string | null
+  tracks: Track[]
+  total: number
+  /** Whether the user may add and remove tracks. Undefined when Spotify did not say. */
+  editable?: boolean
+}
+
+export interface ArtistPage {
+  uri: string
+  name: string
+  image: string | null
+  topTracks: Track[]
+  albums: Entity[]
+}
+
+export interface LyricLine {
+  t: number
+  text: string
+}
+
+export interface Lyrics {
+  synced: boolean
+  lines: LyricLine[]
+}
+
+export interface PlayRequest {
+  /** Album, playlist, artist or single track to play. */
+  contextUri: string
+  /** Start at this track inside the context. */
+  trackUri?: string
+  trackUid?: string
+  index?: number
+}
+
+/** Everything the UI can ask the engine to do. */
+export interface EngineApi {
+  search(query: string): Promise<SearchResults>
+  library(): Promise<Entity[]>
+  playlist(uri: string): Promise<TrackList>
+  album(uri: string): Promise<TrackList>
+  /** Further tracks of a playlist or album, starting at `offset`. */
+  moreTracks(uri: string, offset: number): Promise<Track[]>
+  artist(uri: string): Promise<ArtistPage>
+  lyrics(trackUri: string): Promise<Lyrics | null>
+  play(request: PlayRequest): Promise<void>
+  queueAdd(trackUri: string): Promise<void>
+  toggle(): Promise<void>
+  /** Pauses if something is playing; does nothing otherwise. */
+  pause(): Promise<void>
+  next(): Promise<void>
+  previous(): Promise<void>
+  seek(ms: number): Promise<void>
+  setShuffle(on: boolean): Promise<void>
+  setRepeat(mode: RepeatMode): Promise<void>
+  setVolume(volume: number): Promise<void>
+  /** Moves playback from another device into this app. */
+  takeOver(): Promise<void>
+  /** Moves playback to another of the user's devices. */
+  transferTo(deviceId: string): Promise<void>
+  playlistAdd(playlistUri: string, trackUris: string[]): Promise<void>
+  /** Removes entries from a playlist; `uid` identifies one entry when a track is in it several times. */
+  playlistRemove(playlistUri: string, items: { uri: string; uid?: string }[]): Promise<void>
+  /** Adds tracks to the liked songs. */
+  likedAdd(trackUris: string[]): Promise<void>
+  likedRemove(trackUris: string[]): Promise<void>
+  logout(): Promise<void>
+}
+
+export type EngineMethod = keyof EngineApi
+
+export interface RpcRequest {
+  id: number
+  method: EngineMethod
+  args: unknown[]
+}
+
+export interface RpcReply {
+  id: number
+  ok: boolean
+  result?: unknown
+  error?: string
+}
+
+export const EVENTS = {
+  call: 'engine:call',
+  reply: 'engine:reply',
+  state: 'engine:state',
+  status: 'engine:status',
+  /** Sent by the UI when it starts, so the engine re-announces status and state. */
+  hello: 'engine:hello',
+  log: 'engine:log'
+} as const
+
+export function positionAt(state: PlayerState, now: number): number {
+  if (!state.track) return 0
+  const ms = state.isPlaying ? state.positionMs + (now - state.at) : state.positionMs
+  return Math.min(Math.max(ms, 0), state.track.durationMs)
+}
+
+export function formatTime(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}
+
+export const nextRepeat = (mode: RepeatMode): RepeatMode =>
+  mode === 'off' ? 'context' : mode === 'context' ? 'track' : 'off'
+
+export const kindOf = (uri: string): EntityKind | null => {
+  const kind = uri.split(':')[1]
+  if (kind === 'user' || kind === 'collection') return 'collection'
+  return kind === 'track' || kind === 'artist' || kind === 'album' || kind === 'playlist' ? kind : null
+}
