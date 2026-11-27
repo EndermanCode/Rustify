@@ -20,7 +20,7 @@ function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange
   )
 }
 
-function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
+function Segmented<T extends string>({ label, hint, value, options, onChange }: { label: string; hint?: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
   const group = useRef<HTMLDivElement>(null)
   const [thumb, setThumb] = useState<CSSProperties | null>(null)
   // One highlight that glides to the chosen option, rather than one switching off and another on.
@@ -31,7 +31,10 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
 
   return (
     <div className="setting">
-      <span className="setting-text">{label}</span>
+      <span className="setting-text">
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
       <div ref={group} className="segmented" role="radiogroup" aria-label={label}>
         {thumb && <span className="segmented-thumb" style={thumb} aria-hidden="true" />}
         {options.map(([key, text]) => (
@@ -177,6 +180,21 @@ export function Settings({ closing, onClose }: { closing?: boolean; onClose(): v
                 ['l', 'Groß']
               ]}
               onChange={(lyricSize) => set({ lyricSize })}
+            />
+          </Group>
+
+          <Group title="Breites Fenster">
+            <Segmented
+              label="Leiste rechts"
+              hint="Nutzt den freien Platz neben Bibliothek und Suche, sobald das Fenster breit genug ist."
+              value={settings.sidePanel}
+              options={[
+                ['off', 'Aus'],
+                ['queue', 'Warteschlange'],
+                ['lyrics', 'Lyrics'],
+                ['cover', 'Cover']
+              ]}
+              onChange={(sidePanel) => set({ sidePanel })}
             />
           </Group>
 

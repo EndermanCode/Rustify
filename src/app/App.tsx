@@ -17,6 +17,7 @@ import { accentOf, applyAccent } from './theme/accent'
 import { ArtistView, LibraryView, ListView, SearchView } from './views/Browse'
 import { MiniPlayer } from './views/MiniPlayer'
 import { NowPlaying } from './views/NowPlaying'
+import { SidePanel } from './views/SidePanel'
 
 function Login({ waiting }: { waiting: boolean }) {
   // If Spotify takes unusually long, offer its window so the user can see what is going on there.
@@ -173,6 +174,13 @@ function Shell() {
     void engine.shell.setCloseToTray(getSettings().closeToTray)
   }, [])
 
+  // The layout makes room for the panel only while there is something to show in it.
+  const sidePanel = track !== null && loggedIn && !mini && settings.sidePanel !== 'off' ? settings.sidePanel : null
+  useEffect(() => {
+    if (sidePanel) document.documentElement.dataset.panel = sidePanel
+    else delete document.documentElement.dataset.panel
+  }, [sidePanel])
+
   const cover = track?.cover ?? null
   useEffect(() => {
     let stale = false
@@ -296,6 +304,7 @@ function Shell() {
           {route.view === 'list' && <ListView uri={route.uri} />}
           {route.view === 'artist' && <ArtistView uri={route.uri} />}
         </div>
+        {sidePanel && state && <SidePanel kind={sidePanel} state={state} position={position} />}
       </div>
 
       {state && track && <NowPlaying open={sheetOpen} onClose={() => setNowPlaying(false)} state={state} position={position} />}

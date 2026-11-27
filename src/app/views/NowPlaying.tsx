@@ -17,7 +17,7 @@ import { useSettings } from '../settings'
 // Lines light up slightly early so the eye arrives before the voice.
 const LEAD_MS = 180
 
-function LyricsView({ lyrics, position }: { lyrics: Lyrics | null | 'loading'; position: number }) {
+export function LyricsView({ lyrics, position }: { lyrics: Lyrics | null | 'loading'; position: number }) {
   const { run } = usePlayer()
   const listRef = useRef<HTMLOListElement>(null)
   const [offset, setOffset] = useState(0)
@@ -62,7 +62,7 @@ function LyricsView({ lyrics, position }: { lyrics: Lyrics | null | 'loading'; p
   )
 }
 
-function QueueRow({ track, active }: { track: Track; active?: boolean }) {
+export function QueueRow({ track, active }: { track: Track; active?: boolean }) {
   const { play } = usePlayer()
   const menu = useMenu()
   const trackMenu = useTrackMenu()
@@ -78,7 +78,7 @@ function QueueRow({ track, active }: { track: Track; active?: boolean }) {
 }
 
 /** The cover with its glow. A new cover fades in over the previous one. */
-function Cover({ src }: { src: string | null }) {
+export function Cover({ src }: { src: string | null }) {
   const layers = useCrossfade(src, src, 700)
   return (
     <div className="cover-figure">

@@ -38,6 +38,9 @@
   --titlebar: 44px;
   --gap: 12px;
   --sidebar: 272px;
+  /* The optional panel on the right; these take real sizes only while it is shown. */
+  --panel: 0px;
+  --panel-gap: 0px;
 
   --font-text: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif;
