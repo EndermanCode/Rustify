@@ -1,6 +1,7 @@
 // Context menus and popovers. They grow out of the point or button that opened them.
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { usePresence } from '../presence'
 import { CheckIcon, ChevronRightIcon } from './icons'
 
 export interface MenuItem {
@@ -46,7 +47,10 @@ export function useMenu(): MenuApi {
 
 const MARGIN = 8
 
-function MenuSurface({ menu, onClose }: { menu: OpenMenu; onClose(): void }) {
+/** How long a menu takes to leave; matches the transition in the stylesheet. */
+const EXIT_MS = 160
+
+function MenuSurface({ menu, closing, onClose }: { menu: OpenMenu; closing: boolean; onClose(): void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' })
   const [sub, setSub] = useState<{ title: string; items: MenuItem[] } | null>(null)
@@ -56,17 +60,26 @@ function MenuSurface({ menu, onClose }: { menu: OpenMenu; onClose(): void }) {
   // Place the menu once its size is known, keeping it inside the window.
   useLayoutEffect(() => {
     const el = ref.current!
-    const { width, height } = el.getBoundingClientRect()
+    // Layout size, not the bounding box: the menu is still scaled down at this point.
+    const width = el.offsetWidth
+    const height = el.offsetHeight
     const { x, y, grow, align } = menu.anchor
     const up = grow === 'up' ? y - height >= MARGIN : y + height > innerHeight - MARGIN && y - height >= MARGIN
     const end = align === 'end' ? x - width >= MARGIN : x + width > innerWidth - MARGIN
     const left = Math.min(Math.max(end ? x - width : x, MARGIN), innerWidth - width - MARGIN)
     const top = Math.min(Math.max(up ? y - height : y, MARGIN), innerHeight - height - MARGIN)
     setStyle({ left, top, transformOrigin: `${end ? 'right' : 'left'} ${up ? 'bottom' : 'top'}` })
-    el.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
   }, [menu, sub])
 
+  // Focus moves in once the menu is placed; while it is still hidden it could not take it.
+  useLayoutEffect(() => {
+    const el = ref.current!
+    if (style.visibility === 'hidden' || closing || el.contains(document.activeElement)) return
+    el.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
+  }, [style, closing])
+
   useEffect(() => {
+    if (closing) return
     const close = (): void => onClose()
     const onPointer = (e: PointerEvent): void => {
       if (!ref.current?.contains(e.target as Node)) onClose()
@@ -81,7 +94,7 @@ function MenuSurface({ menu, onClose }: { menu: OpenMenu; onClose(): void }) {
       window.removeEventListener('blur', close)
       window.removeEventListener('wheel', close)
     }
-  }, [onClose])
+  }, [onClose, closing])
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (e.key === 'Escape' || e.key === 'Tab') {
@@ -98,7 +111,7 @@ function MenuSurface({ menu, onClose }: { menu: OpenMenu; onClose(): void }) {
   }
 
   return (
-    <div ref={ref} key={sub ? 'sub' : 'top'} className="menu" role="menu" aria-label={title} style={style} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={ref} key={sub ? 'sub' : 'top'} className="menu" role="menu" aria-label={title} style={style} data-state={closing ? 'closing' : 'open'} inert={closing} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
       {title && <p className="menu-title">{title}</p>}
       {items.length === 0 && <p className="menu-title">Nichts vorhanden</p>}
       {items.map((item) => (
@@ -131,6 +144,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null)
   const menuRef = useRef(menu)
   menuRef.current = menu
+  const presence = usePresence(menu, EXIT_MS)
 
   const close = useCallback(() => {
     menuRef.current?.returnFocus?.focus({ preventScroll: true })
@@ -160,7 +174,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   return (
     <Context.Provider value={api}>
       {children}
-      {menu && <MenuSurface menu={menu} onClose={close} />}
+      {presence.value && <MenuSurface menu={presence.value} closing={presence.closing} onClose={close} />}
     </Context.Provider>
   )
 }

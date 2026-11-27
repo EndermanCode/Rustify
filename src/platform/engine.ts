@@ -32,6 +32,8 @@ export interface Shell {
 }
 
 const CALL_TIMEOUT_MS = 20_000
+/** How long a call made right at the start waits for the engine to come up at all. */
+const STARTUP_TIMEOUT_MS = 45_000
 
 function createTauriEngine(): Engine {
   let nextId = 1
@@ -46,16 +48,31 @@ function createTauriEngine(): Engine {
     else call.reject(new Error(payload.error ?? 'Unbekannter Fehler'))
   })
 
+  // The engine announces its status as soon as it listens. A call sent before that would reach nobody,
+  // so calls made during the start are held back until then.
+  let isUp = false
+  let markUp = (): void => {}
+  const up = new Promise<void>((resolve) => (markUp = resolve))
+  void listen(EVENTS.status, () => {
+    isUp = true
+    markUp()
+  }).then(() => emit(EVENTS.hello))
+
   const call = (method: EngineMethod, args: unknown[]): Promise<unknown> =>
     new Promise((resolve, reject) => {
       const id = nextId++
-      const timer = setTimeout(() => {
-        pending.delete(id)
-        reject(new Error('Spotify antwortet nicht.'))
-      }, CALL_TIMEOUT_MS)
+      const timer = setTimeout(
+        () => {
+          pending.delete(id)
+          reject(new Error('Spotify antwortet nicht.'))
+        },
+        isUp ? CALL_TIMEOUT_MS : STARTUP_TIMEOUT_MS
+      )
       pending.set(id, { resolve, reject, timer })
       const request: RpcRequest = { id, method, args }
-      emit(EVENTS.call, request).catch(reject)
+      void up.then(() => {
+        if (pending.has(id)) emit(EVENTS.call, request).catch(reject)
+      })
     })
 
   // Every method of EngineApi becomes a remote call of the same name.

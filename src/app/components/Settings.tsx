@@ -1,11 +1,12 @@
 // Settings, shown as a modal panel over the dimmed app.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { engine } from '../../platform/engine'
 import { usePlayer, type SleepTimer } from '../player'
 import { freshLogin } from '../session'
 import { Clock } from './Clock'
-import { backgroundFromFile, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
+import { applyGlass, backgroundFromFile, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
+import { Slider } from './Slider'
 
 function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange(value: boolean): void; label: string; hint?: string }) {
   return (
@@ -19,11 +20,23 @@ function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange
   )
 }
 
-function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
+function Segmented<T extends string>({ label, hint, value, options, onChange }: { label: string; hint?: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
+  const group = useRef<HTMLDivElement>(null)
+  const [thumb, setThumb] = useState<CSSProperties | null>(null)
+  // One highlight that glides to the chosen option, rather than one switching off and another on.
+  useLayoutEffect(() => {
+    const el = group.current?.querySelector<HTMLElement>('[aria-checked="true"]')
+    setThumb(el ? { width: el.offsetWidth, transform: `translateX(${el.offsetLeft}px)` } : null)
+  }, [value, options])
+
   return (
     <div className="setting">
-      <span className="setting-text">{label}</span>
-      <div className="segmented" role="radiogroup" aria-label={label}>
+      <span className="setting-text">
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
+      <div ref={group} className="segmented" role="radiogroup" aria-label={label}>
+        {thumb && <span className="segmented-thumb" style={thumb} aria-hidden="true" />}
         {options.map(([key, text]) => (
           <button key={key} type="button" role="radio" aria-checked={key === value} onClick={() => onChange(key)}>
             {text}
@@ -65,7 +78,7 @@ const SHORTCUTS: [string, string][] = [
   ['Strg + ,', 'Einstellungen']
 ]
 
-export function Settings({ onClose }: { onClose(): void }) {
+export function Settings({ closing, onClose }: { closing?: boolean; onClose(): void }) {
   const settings = useSettings()
   const { sleep, setSleep, run, notify } = usePlayer()
   const panel = useRef<HTMLDivElement>(null)
@@ -101,7 +114,7 @@ export function Settings({ onClose }: { onClose(): void }) {
   }
 
   return (
-    <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="scrim" data-state={closing ? 'closing' : 'open'} inert={closing} onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={panel} className="modal material-thick" role="dialog" aria-modal="true" aria-label="Einstellungen" tabIndex={-1}>
         <header className="modal-header">
           <h2>Einstellungen</h2>
@@ -138,6 +151,25 @@ export function Settings({ onClose }: { onClose(): void }) {
                 />
               </span>
             </div>
+            <div className="setting">
+              <span className="setting-text">
+                Transparenz
+                <small>{settings.glass < 0.15 ? 'Mattes Glas' : settings.glass < 0.7 ? 'Klareres Glas' : 'Liquid Glass'}</small>
+              </span>
+              <Slider
+                className="setting-slider"
+                label="Transparenz"
+                value={settings.glass}
+                valueText={(v) => `${Math.round(v * 100)} %`}
+                step={0.05}
+                // The surfaces follow the drag; the value is stored when it is let go.
+                onDrag={applyGlass}
+                onCommit={(glass) => {
+                  applyGlass(glass)
+                  set({ glass })
+                }}
+              />
+            </div>
             <Switch label="Akzentfarbe aus dem Cover" checked={settings.accentFromCover} onChange={(accentFromCover) => set({ accentFromCover })} />
             <Segmented
               label="Lyrics-Größe"
@@ -148,6 +180,21 @@ export function Settings({ onClose }: { onClose(): void }) {
                 ['l', 'Groß']
               ]}
               onChange={(lyricSize) => set({ lyricSize })}
+            />
+          </Group>
+
+          <Group title="Breites Fenster">
+            <Segmented
+              label="Leiste rechts"
+              hint="Nutzt den freien Platz neben Bibliothek und Suche, sobald das Fenster breit genug ist."
+              value={settings.sidePanel}
+              options={[
+                ['off', 'Aus'],
+                ['queue', 'Warteschlange'],
+                ['lyrics', 'Lyrics'],
+                ['cover', 'Cover']
+              ]}
+              onChange={(sidePanel) => set({ sidePanel })}
             />
           </Group>
 

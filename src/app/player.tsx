@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { positionAt, type EngineApi, type EngineStatus, type Entity, type PlayerState, type PlayRequest } from '../core/protocol'
 import { engine } from '../platform/engine'
+import { answers, rememberedLibrary, rememberLibrary } from './cache'
 
 export type SleepTimer = { kind: 'off' } | { kind: 'at'; at: number } | { kind: 'track' }
 
@@ -35,6 +36,7 @@ interface PlayerContext {
 const Context = createContext<PlayerContext | null>(null)
 
 const PENDING_TIMEOUT_MS = 8000
+const LIBRARY_RETRIES = 3
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<EngineStatus>({ loggedIn: null, ready: false, blocked: false })
@@ -107,20 +109,40 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(t)
   }, [sleep, run])
 
-  const [library, setLibrary] = useState<Loaded<Entity[]>>({ status: 'loading' })
-  const loggedIn = status.loggedIn === true
+  // Starts with what the last session saw, so the playlists are there before Spotify has answered.
+  const [library, setLibrary] = useState<Loaded<Entity[]>>(() => (rememberedLibrary ? { status: 'ready', data: rememberedLibrary } : { status: 'loading' }))
   useEffect(() => {
-    if (!loggedIn) return
+    if (status.loggedIn === null) return
+    if (!status.loggedIn) {
+      rememberLibrary(null)
+      setLibrary({ status: 'loading' })
+      return
+    }
     let stale = false
-    setLibrary({ status: 'loading' })
-    engine.api.library().then(
-      (data) => !stale && setLibrary({ status: 'ready', data }),
-      (err: Error) => !stale && setLibrary({ status: 'error', message: err.message })
-    )
+    let retry: ReturnType<typeof setTimeout> | undefined
+    // Right after the start Spotify's page may not be able to answer yet; a failure is tried again.
+    const load = (attempt: number): void => {
+      engine.api.library().then(
+        (data) => {
+          if (stale) return
+          rememberLibrary(data)
+          const fresh = JSON.stringify(data)
+          // An unchanged library keeps its object, so nothing that shows it has to render again.
+          setLibrary((old) => (old.status === 'ready' && JSON.stringify(old.data) === fresh ? old : { status: 'ready', data }))
+        },
+        (err: Error) => {
+          if (stale) return
+          if (attempt < LIBRARY_RETRIES) retry = setTimeout(() => load(attempt + 1), 2000 * (attempt + 1))
+          else setLibrary((old) => (old.status === 'ready' ? old : { status: 'error', message: err.message }))
+        }
+      )
+    }
+    load(0)
     return () => {
       stale = true
+      clearTimeout(retry)
     }
-  }, [loggedIn])
+  }, [status.loggedIn])
 
   const value = useMemo(
     () => ({ status, state, api: engine.api, run, play, pending, toggle, toast, notify, sleep, setSleep, library }),
@@ -148,16 +170,25 @@ export function usePosition(state: PlayerState | null, intervalMs = 250): number
 
 export type Loaded<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; message: string }
 
-/** Loads data from the engine whenever `key` changes; stale answers are dropped. */
+const known = <T,>(key: string | null): Loaded<T> => (key !== null && answers.has(key) ? { status: 'ready', data: answers.get(key) as T } : { status: 'loading' })
+
+/**
+ * Loads data from the engine whenever `key` changes; stale answers are dropped. What was loaded before
+ * in this session is shown at once and replaced when the fresh answer arrives.
+ */
 export function useEngineData<T>(key: string | null, load: (api: EngineApi) => Promise<T>): Loaded<T> {
-  const [result, setResult] = useState<Loaded<T>>({ status: 'loading' })
+  const [result, setResult] = useState<Loaded<T>>(() => known(key))
   useEffect(() => {
     if (key === null) return
     let stale = false
-    setResult({ status: 'loading' })
+    setResult(known(key))
     load(engine.api).then(
-      (data) => !stale && setResult({ status: 'ready', data }),
-      (err: Error) => !stale && setResult({ status: 'error', message: err.message })
+      (data) => {
+        answers.set(key, data)
+        if (!stale) setResult({ status: 'ready', data })
+      },
+      // An answer from earlier is better than an error message in its place.
+      (err: Error) => !stale && !answers.has(key) && setResult({ status: 'error', message: err.message })
     )
     return () => {
       stale = true

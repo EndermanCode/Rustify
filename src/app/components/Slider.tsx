@@ -107,6 +107,7 @@ export function Slider({ value, label, valueText, onCommit, onDrag, step, classN
       <div className="slider-track">
         <div className="slider-fill" />
       </div>
+      <span className="slider-thumb" />
       {bubble && bubbleAt !== null && (
         <span className="slider-bubble" style={{ left: `${bubbleAt * 100}%` }}>
           {valueText(bubbleAt)}
