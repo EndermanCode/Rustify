@@ -177,18 +177,21 @@ const known = <T,>(key: string | null): Loaded<T> => (key !== null && answers.ha
  * in this session is shown at once and replaced when the fresh answer arrives.
  */
 export function useEngineData<T>(key: string | null, load: (api: EngineApi) => Promise<T>): Loaded<T> {
-  const [result, setResult] = useState<Loaded<T>>(() => known(key))
+  // The answer is kept with the key it belongs to: once the key changes, the old answer no longer
+  // counts, not even for the one render before the new request starts.
+  const [held, setHeld] = useState<{ key: string | null; result: Loaded<T> }>(() => ({ key, result: known(key) }))
+  const result = held.key === key ? held.result : known<T>(key)
   useEffect(() => {
     if (key === null) return
     let stale = false
-    setResult(known(key))
+    setHeld({ key, result: known(key) })
     load(engine.api).then(
       (data) => {
         answers.set(key, data)
-        if (!stale) setResult({ status: 'ready', data })
+        if (!stale) setHeld({ key, result: { status: 'ready', data } })
       },
       // An answer from earlier is better than an error message in its place.
-      (err: Error) => !stale && !answers.has(key) && setResult({ status: 'error', message: err.message })
+      (err: Error) => !stale && !answers.has(key) && setHeld({ key, result: { status: 'error', message: err.message } })
     )
     return () => {
       stale = true

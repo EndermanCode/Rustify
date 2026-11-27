@@ -1,6 +1,6 @@
 // What the UI can ask for, implemented against the web player's internal interfaces.
 
-import { canvasRequest, clipUrlIn } from '../core/canvas'
+import { canvasRequest, clipUrlIn, retarget } from '../core/canvas'
 import { albumFromGql, artistFromGql, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
 import { kindOf, type EngineApi, type PlayRequest, type RepeatMode } from '../core/protocol'
 import * as mutations from './mutations'
@@ -264,16 +264,9 @@ export const api: EngineApi = {
 
   async clip(trackUri) {
     if (clips.has(trackUri)) return clips.get(trackUri)!
-    let url: string | null = null
-    // The page asks for the clip itself whenever it shows one; if it has, its request is repeated.
-    if (session.templates.canvas) {
-      const data = await gql('canvas', null, (v) => {
-        v.uri = trackUri
-      }).catch(() => null)
-      url = data ? clipUrlIn(JSON.stringify(data)) : null
-    }
-    // Otherwise the canvas service is asked directly, as Spotify's apps do.
-    if (!url) {
+    let url: string | null
+    try {
+      // The canvas service is asked for exactly this track.
       if (!session.spHeaders) throw new Error('Spotify-Sitzung noch nicht bereit')
       const res = await pageFetch(`${WG}/canvaz-cache/v0/canvases`, {
         method: 'POST',
@@ -283,6 +276,16 @@ export const api: EngineApi = {
       if (!res.ok) throw new Error(`Kein Clip (${res.status})`)
       // Read byte for byte, so the address survives as the plain text it is.
       url = clipUrlIn(new TextDecoder('latin1').decode(await res.arrayBuffer()))
+    } catch (err) {
+      // If the service refuses, the page's own request for a clip is repeated for this track. Unless the
+      // request could be pointed at this track it would return the clip of whatever the page asked for
+      // last, so then there is no answer rather than a wrong one.
+      let aimed = false
+      const data = await gql('canvas', null, (v) => {
+        aimed = retarget(v, trackUri)
+      }).catch(() => null)
+      if (!data || !aimed) throw err
+      url = clipUrlIn(JSON.stringify(data))
     }
     if (clips.size >= 300) clips.delete(clips.keys().next().value!)
     clips.set(trackUri, url)

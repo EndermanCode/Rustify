@@ -13,6 +13,22 @@ export function canvasRequest(trackUri: string): Uint8Array<ArrayBuffer> {
 }
 
 /**
+ * Points a recorded request of the page at another track: every variable that names a track is set to
+ * `trackUri`. Returns false if there was none, in which case the request would only repeat the page's
+ * own question and must not be used.
+ */
+export function retarget(variables: Record<string, unknown>, trackUri: string): boolean {
+  let found = false
+  for (const [key, value] of Object.entries(variables)) {
+    if (typeof value === 'string' && value.startsWith('spotify:track:')) {
+      variables[key] = trackUri
+      found = true
+    }
+  }
+  return found
+}
+
+/**
  * The address of a video clip in an answer, whichever form the answer has: the address is plain text
  * both in the service's binary answer and in the GraphQL one. Still pictures are not clips.
  */
