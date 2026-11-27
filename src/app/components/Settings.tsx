@@ -5,7 +5,8 @@ import { engine } from '../../platform/engine'
 import { usePlayer, type SleepTimer } from '../player'
 import { freshLogin } from '../session'
 import { Clock } from './Clock'
-import { backgroundFromFile, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
+import { applyGlass, backgroundFromFile, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
+import { Slider } from './Slider'
 
 function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange(value: boolean): void; label: string; hint?: string }) {
   return (
@@ -146,6 +147,25 @@ export function Settings({ closing, onClose }: { closing?: boolean; onClose(): v
                   }}
                 />
               </span>
+            </div>
+            <div className="setting">
+              <span className="setting-text">
+                Transparenz
+                <small>{settings.glass < 0.15 ? 'Mattes Glas' : settings.glass < 0.7 ? 'Klareres Glas' : 'Liquid Glass'}</small>
+              </span>
+              <Slider
+                className="setting-slider"
+                label="Transparenz"
+                value={settings.glass}
+                valueText={(v) => `${Math.round(v * 100)} %`}
+                step={0.05}
+                // The surfaces follow the drag; the value is stored when it is let go.
+                onDrag={applyGlass}
+                onCommit={(glass) => {
+                  applyGlass(glass)
+                  set({ glass })
+                }}
+              />
             </div>
             <Switch label="Akzentfarbe aus dem Cover" checked={settings.accentFromCover} onChange={(accentFromCover) => set({ accentFromCover })} />
             <Segmented

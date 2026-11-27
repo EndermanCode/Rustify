@@ -10,13 +10,24 @@
   --text-3: rgb(255 255 255 / 0.44);
 
   /* Materials. Thick carries structure (sidebar, dock, sheets, menus); fills sit on top of it. */
-  --material-thick: rgb(24 24 32 / 0.6);
-  --material-blur: blur(44px) saturate(1.8);
+  /* How clear the glass is, 0..1; set from the settings. At 0 it is frosted and dark, towards 1 it turns
+     into clear glass: little tint, less blur, and bright rims where the light catches its edges. */
+  --glass: 0;
+  --material-thick: rgb(24 24 32 / calc(0.6 - 0.52 * var(--glass)));
+  --material-blur: blur(calc(44px - 30px * var(--glass))) saturate(calc(1.8 - 0.65 * var(--glass)));
+  /* Larger surfaces to read on stay a little denser than the dock. */
+  --material-panel: rgb(28 28 36 / calc(0.84 - 0.56 * var(--glass)));
+  --material-menu: rgb(30 30 38 / calc(0.78 - 0.5 * var(--glass)));
+  --material-sheen: linear-gradient(180deg, rgb(255 255 255 / calc(0.12 * var(--glass))), rgb(255 255 255 / calc(0.02 * var(--glass))) 55%, rgb(255 255 255 / calc(0.07 * var(--glass))));
   --fill: rgb(255 255 255 / 0.08);
   --fill-strong: rgb(255 255 255 / 0.14);
-  --hairline: rgb(255 255 255 / 0.1);
-  /* The bright top edge is light catching the material. */
-  --edge: inset 0 1px 0 rgb(255 255 255 / 0.14);
+  --hairline: rgb(255 255 255 / calc(0.1 + 0.14 * var(--glass)));
+  /* The bright top edge is light catching the material; clear glass also glows faintly along its rim. */
+  --edge:
+    inset 0 1px 0 rgb(255 255 255 / calc(0.14 + 0.34 * var(--glass))), inset 0 -1px 0 rgb(255 255 255 / calc(0.14 * var(--glass))),
+    inset 0 0 22px rgb(255 255 255 / calc(0.07 * var(--glass)));
+  /* Text on clear glass has the picture right behind it; a soft shadow keeps it readable. */
+  --text-shade: 0 1px 10px rgb(0 0 0 / calc(0.45 * var(--glass)));
   --shadow-float: 0 18px 50px rgb(0 0 0 / 0.42), 0 2px 8px rgb(0 0 0 / 0.24);
 
   --radius-xl: 26px;
@@ -42,6 +53,9 @@
     --text-2: rgb(255 255 255 / 0.86);
     --text-3: rgb(255 255 255 / 0.7);
     --material-thick: rgb(14 14 18 / 0.94);
+    --material-panel: rgb(14 14 18 / 0.96);
+    --material-menu: rgb(14 14 18 / 0.96);
+    --material-sheen: none;
     --hairline: rgb(255 255 255 / 0.5);
     --fill: rgb(255 255 255 / 0.14);
   }
@@ -50,6 +64,9 @@
 @media (prefers-reduced-transparency: reduce) {
   :root {
     --material-thick: rgb(26 26 32);
+    --material-panel: rgb(28 28 36);
+    --material-menu: rgb(34 34 42);
+    --material-sheen: none;
     --material-blur: none;
   }
 }

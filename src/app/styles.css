@@ -84,10 +84,11 @@ img {
 /* ---------- Materials and controls ---------- */
 
 .material-thick {
-  background: var(--material-thick);
+  background: var(--material-sheen), var(--material-thick);
   backdrop-filter: var(--material-blur);
   border: 1px solid var(--hairline);
   box-shadow: var(--shadow-float), var(--edge);
+  text-shadow: var(--text-shade);
 }
 
 /* Feedback belongs to the press itself: it starts on pointer-down and is instant. */
@@ -660,8 +661,60 @@ img {
   color: var(--text-2);
 }
 
-.view-header .primary {
-  margin-top: 12px;
+/* The main action of a list: a solid, lit pill with the glyph on a dark disc of its own. */
+.play-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  margin-top: 14px;
+  padding: 0 26px 0 7px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tint) 72%, white), var(--tint) 62%, color-mix(in srgb, var(--tint) 88%, black));
+  color: #0b0b10;
+  font: 650 1rem/1 var(--font-text);
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    inset 0 -1px 0 rgb(0 0 0 / 0.12),
+    0 12px 30px rgb(var(--accent) / 0.34),
+    0 3px 8px rgb(0 0 0 / 0.26);
+  transition:
+    filter 0.2s,
+    box-shadow 0.3s var(--ease),
+    transform 0.3s var(--ease-spring);
+}
+
+.play-cta-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #0b0b10;
+  color: var(--tint);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16);
+  transition: transform 0.4s var(--ease-spring);
+}
+
+.play-cta:hover {
+  filter: brightness(1.06);
+  transform: scale(1.03);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    inset 0 -1px 0 rgb(0 0 0 / 0.12),
+    0 16px 40px rgb(var(--accent) / 0.46),
+    0 3px 8px rgb(0 0 0 / 0.26);
+}
+
+.play-cta:hover .play-cta-icon {
+  transform: scale(1.08);
+}
+
+.play-cta:active {
+  transform: scale(0.96);
+  transition-duration: 0.2s, 0.3s, 0.08s;
 }
 
 .search-input {
@@ -1467,14 +1520,30 @@ img {
 }
 
 .transport {
+  position: relative;
   width: min(1080px, 100vw - var(--sidebar) - 3 * var(--gap) - 24px);
-  height: 64px;
+  height: 68px;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 0 14px 0 10px;
-  border-radius: 32px;
+  gap: 16px;
+  padding: 0 16px 0 10px;
+  border-radius: 34px;
+  border-color: transparent;
   animation: rise-in 0.6s var(--ease) backwards;
+}
+
+/* The rim of the dock: bright where light falls on it from above, fading round the sides. */
+.transport::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgb(255 255 255 / calc(0.3 + 0.3 * var(--glass))), rgb(255 255 255 / 0.05) 45%, rgb(255 255 255 / calc(0.1 + 0.2 * var(--glass))));
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
 }
 
 .transport-track .thumb img,
@@ -1496,9 +1565,12 @@ img {
 }
 
 .transport-track .thumb {
-  width: 44px;
-  height: 44px;
-  border-radius: 22px;
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  box-shadow:
+    0 4px 12px rgb(0 0 0 / 0.35),
+    0 0 0 1px rgb(255 255 255 / 0.12);
 }
 
 .transport-track:hover {
@@ -1518,20 +1590,32 @@ img {
   flex: none;
 }
 
+/* The transport keys sit together in a shallow well of their own. */
+.transport .transport-buttons {
+  padding: 4px 6px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    inset 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+
 .play-btn,
 .play-btn:hover:not(:disabled) {
-  width: 44px;
-  height: 44px;
-  margin: 0 4px;
-  background: var(--tint);
+  width: 46px;
+  height: 46px;
+  margin: 0 6px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tint) 70%, white), var(--tint) 60%, color-mix(in srgb, var(--tint) 88%, black));
   color: #0b0b10;
 }
 
 .play-btn {
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.55),
-    0 6px 18px rgb(var(--accent) / 0.25),
-    0 2px 6px rgb(0 0 0 / 0.25);
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    inset 0 -1px 0 rgb(0 0 0 / 0.12),
+    0 0 0 4px rgb(var(--accent) / 0.14),
+    0 8px 22px rgb(var(--accent) / 0.4),
+    0 2px 6px rgb(0 0 0 / 0.3);
 }
 
 .play-btn:hover:not(:disabled, :active) {
@@ -1556,8 +1640,9 @@ img {
 }
 
 .time {
-  width: 38px;
-  font-size: 0.75rem;
+  width: 40px;
+  font-size: 0.78rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
   text-align: center;
@@ -1585,21 +1670,24 @@ img {
   cursor: pointer;
   touch-action: none;
   border-radius: 99px;
+  /* Lets the knob travel by a share of the slider's own width. */
+  container-type: inline-size;
 }
 
 .slider-track {
   width: 100%;
-  height: 4px;
+  height: 5px;
   border-radius: 99px;
   overflow: hidden;
-  background: rgb(255 255 255 / 0.18);
+  background: rgb(255 255 255 / 0.16);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
   transition: height 0.25s var(--ease-spring);
 }
 
 /* The bar swells under the pointer: a bigger target and a clear sign that it has been grabbed. */
 .slider:hover .slider-track,
 .slider:focus-visible .slider-track {
-  height: 7px;
+  height: 8px;
 }
 
 .slider.is-dragging .slider-track {
@@ -1609,9 +1697,49 @@ img {
 .slider-fill {
   width: 100%;
   height: 100%;
-  background: rgb(255 255 255 / 0.9);
+  border-radius: 99px;
+  /* Brightest at its head, where the eye should be. */
+  background: linear-gradient(90deg, color-mix(in srgb, var(--tint) 70%, transparent), #fff);
   transform-origin: left;
   transform: scaleX(var(--value));
+}
+
+/* A knob at the head of the bar; it only shows once the pointer is there to take it. */
+.slider-thumb {
+  position: absolute;
+  left: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 2px 8px rgb(0 0 0 / 0.45),
+    0 0 0 1px rgb(0 0 0 / 0.06);
+  translate: calc(var(--value) * 100cqw) 0;
+  scale: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    scale 0.3s var(--ease-spring),
+    opacity 0.15s ease;
+}
+
+.slider:hover .slider-thumb,
+.slider:focus-visible .slider-thumb {
+  scale: 1;
+  opacity: 1;
+}
+
+.slider.is-dragging .slider-thumb {
+  scale: 1.25;
+  opacity: 1;
+}
+
+.slider.is-live .slider-thumb {
+  transition:
+    scale 0.3s var(--ease-spring),
+    opacity 0.15s ease,
+    translate 0.25s linear;
 }
 
 .slider.is-live .slider-fill {
@@ -1715,7 +1843,8 @@ img {
   display: grid;
   padding: 6px;
   border-radius: 14px;
-  background: rgb(30 30 38 / 0.78);
+  background: var(--material-sheen), var(--material-menu);
+  text-shadow: var(--text-shade);
   backdrop-filter: var(--material-blur);
   border: 1px solid var(--hairline);
   box-shadow: var(--shadow-float), var(--edge);
@@ -1832,7 +1961,7 @@ img {
   border-radius: var(--radius-xl);
   overflow: hidden;
   /* A large surface to read on: denser than the dock. */
-  background: rgb(28 28 36 / 0.84);
+  background: var(--material-sheen), var(--material-panel);
   /* The surface arrives as a material: it sharpens while it settles, rather than only fading. */
   transition:
     opacity 0.28s ease,
@@ -1927,6 +2056,11 @@ img {
 .setting-text small {
   font-size: 0.78rem;
   color: var(--text-2);
+}
+
+.setting-slider {
+  flex: none;
+  width: 190px;
 }
 
 .setting-actions {
@@ -2164,6 +2298,10 @@ img {
 }
 
 .mini .play-btn {
+  margin: 0 4px;
+}
+
+.mini .play-btn {
   width: 38px;
   height: 38px;
 }
@@ -2253,10 +2391,6 @@ img {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .menu {
-    background: rgb(34 34 42);
-  }
-
   .art-glow {
     display: none;
   }

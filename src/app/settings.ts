@@ -13,12 +13,14 @@ export interface Settings {
   accentFromCover: boolean
   /** Own background picture as a data URL; null shows the blurred cover. */
   background: string | null
+  /** How clear the glass surfaces are: 0 is the frosted default, 1 is nearly clear glass. */
+  glass: number
   /** Closing the window keeps the music playing; the tray icon brings the window back. */
   closeToTray: boolean
 }
 
 const KEY = 'reskin.settings'
-const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, closeToTray: false }
+const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, glass: 0, closeToTray: false }
 
 function load(): Settings {
   try {
@@ -56,6 +58,13 @@ export function updateSettings(patch: Partial<Settings>): boolean {
 }
 
 export const getSettings = (): Settings => current
+
+/** Shows a glass level without storing it, so it can follow a drag; storing happens on release. */
+export function applyGlass(glass: number): void {
+  document.documentElement.style.setProperty('--glass', String(Math.min(1, Math.max(0, glass))))
+}
+
+applyGlass(current.glass)
 
 export function useSettings(): Settings {
   return useSyncExternalStore(

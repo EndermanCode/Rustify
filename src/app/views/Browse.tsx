@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Track, TrackList } from '../../core/protocol'
 import { engine } from '../../platform/engine'
-import { NoteIcon, PlayIcon, SearchIcon } from '../components/icons'
+import { NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
 import { Art, Cards, Empty, Loading, TrackRows } from '../components/lists'
 import { useEngineData, usePlayer } from '../player'
 
@@ -83,7 +83,7 @@ export function LibraryView() {
   )
 }
 
-function Header({ image, round, kicker, title, subtitle, onPlay, pending }: { image: string | null; round?: boolean; kicker: string; title: string; subtitle: string; onPlay?(): void; pending?: boolean }) {
+function Header({ image, round, kicker, title, subtitle, onPlay, pending, playing }: { image: string | null; round?: boolean; kicker: string; title: string; subtitle: string; onPlay?(): void; pending?: boolean; playing?: boolean }) {
   return (
     <header className="view-header">
       <span className={`view-figure${round ? ' is-round' : ''}`}>
@@ -96,8 +96,18 @@ function Header({ image, round, kicker, title, subtitle, onPlay, pending }: { im
         <h1>{title}</h1>
         {subtitle && <p className="view-sub">{subtitle}</p>}
         {onPlay && (
-          <button type="button" className="primary" onClick={onPlay}>
-            {pending ? <span className="spinner" /> : <PlayIcon size={16} />} Abspielen
+          <button type="button" className="play-cta" onClick={onPlay}>
+            <span className="play-cta-icon">
+              {pending ? (
+                <span className="spinner" />
+              ) : (
+                <span className="morph" data-on={playing === true}>
+                  <PauseIcon size={18} />
+                  <PlayIcon size={18} />
+                </span>
+              )}
+            </span>
+            {playing ? 'Pause' : 'Abspielen'}
           </button>
         )}
       </div>
@@ -141,7 +151,7 @@ function useMoreTracks(list: TrackList | null): { extra: Track[]; state: 'idle' 
 }
 
 export function ListView({ uri }: { uri: string }) {
-  const { play, pending, api, notify } = usePlayer()
+  const { play, pending, api, notify, state, toggle } = usePlayer()
   // Entries removed here disappear at once; Spotify's own list no longer has them either.
   const [removed, setRemoved] = useState<ReadonlySet<Track>>(new Set())
   const isAlbum = uri.startsWith('spotify:album:')
@@ -151,6 +161,7 @@ export function ListView({ uri }: { uri: string }) {
   if (!list) return <div className="view">{result.status !== 'ready' && <Loading result={result} shape="page" />}</div>
   const tracks = [...list.tracks, ...more.extra].filter((track) => !removed.has(track))
   const liked = list.kind === 'collection'
+  const isCurrent = state?.contextUri === list.contextUri
   const canRemove = liked || (list.kind === 'playlist' && list.editable !== false)
   const remove = (track: Track): void => {
     const done = liked ? api.likedRemove([track.uri]) : api.playlistRemove(list.contextUri, [{ uri: track.uri, uid: track.uid }])
@@ -171,7 +182,9 @@ export function ListView({ uri }: { uri: string }) {
         title={list.name}
         subtitle={[list.subtitle, `${Math.max(0, list.total - removed.size)} Titel`].filter(Boolean).join(' · ')}
         pending={pending === list.contextUri}
-        onPlay={tracks.length > 0 ? () => play({ contextUri: list.contextUri }) : undefined}
+        playing={isCurrent && state?.isPlaying}
+        // The list that is already running is paused and resumed here, not started over.
+        onPlay={tracks.length > 0 ? () => (isCurrent ? toggle() : play({ contextUri: list.contextUri })) : undefined}
       />
       <TrackRows
         tracks={tracks}
@@ -199,14 +212,14 @@ export function ListView({ uri }: { uri: string }) {
 }
 
 export function ArtistView({ uri }: { uri: string }) {
-  const { play, pending } = usePlayer()
+  const { play, pending, state, toggle } = usePlayer()
   const result = useEngineData(uri, (api) => api.artist(uri))
   if (result.status !== 'ready') return <div className="view"><Loading result={result} shape="page" /></div>
   const artist = result.data
 
   return (
     <div className="view">
-      <Header image={artist.image} round kicker="Künstler" title={artist.name} subtitle="" pending={pending === artist.uri} onPlay={() => play({ contextUri: artist.uri })} />
+      <Header image={artist.image} round kicker="Künstler" title={artist.name} subtitle="" pending={pending === artist.uri} playing={state?.contextUri === artist.uri && state.isPlaying} onPlay={() => (state?.contextUri === artist.uri ? toggle() : play({ contextUri: artist.uri }))} />
       {artist.topTracks.length > 0 && (
         <section>
           <h2>Beliebt</h2>
