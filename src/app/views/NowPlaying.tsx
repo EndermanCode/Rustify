@@ -98,7 +98,7 @@ function Cover({ src }: { src: string | null }) {
 function Stage({ state, position }: { state: PlayerState; position: number }) {
   const settings = useSettings()
   const track = state.track!
-  const lyrics = useEngineData(track.uri, (api) => api.lyrics(track.uri))
+  const lyrics = useEngineData(`lyrics:${track.uri}`, (api) => api.lyrics(track.uri))
 
   return (
     <div className={`stage lyrics-${settings.lyricSize}${settings.showClock ? '' : ' no-clock'}`}>

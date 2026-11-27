@@ -24,7 +24,7 @@ export function SearchView() {
     return () => clearTimeout(t)
   }, [text])
 
-  const result = useEngineData(query || null, (api) => api.search(query))
+  const result = useEngineData(query ? `search:${query}` : null, (api) => api.search(query))
 
   return (
     <div className="view">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { engine } from '../platform/engine'
+import { rememberedLibrary } from './cache'
 import { Background } from './components/Background'
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon, LibraryIcon, MiniPlayerIcon, NoteIcon, SearchIcon, WarningIcon } from './components/icons'
 import { Thumb } from './components/lists'
@@ -132,7 +133,9 @@ function Shell() {
   const [settingsOpen, setSettingsOpen] = useState(PREVIEW.has('settings'))
   const [mini, setMiniState] = useState(PREVIEW.has('mini'))
   const track = state?.track ?? null
-  const loggedIn = status.loggedIn === true
+  // Until Spotify has said who is there, someone who was logged in last time is taken to still be:
+  // the app opens straight into their library instead of a waiting screen.
+  const loggedIn = status.loggedIn ?? rememberedLibrary !== null
   const sheetOpen = nowPlaying && track !== null && loggedIn
   // Both leave the way they came, so they stay mounted for the length of their exit.
   const settingsPanel = usePresence(settingsOpen ? true : null, 280)
