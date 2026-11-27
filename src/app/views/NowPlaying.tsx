@@ -95,7 +95,35 @@ export function Cover({ src }: { src: string | null }) {
   )
 }
 
-function Stage({ state, position }: { state: PlayerState; position: number }) {
+/** The track's video clip, upright and larger than the cover it replaces. The cover shows until it runs. */
+function Clip({ src, cover, playing, onFail }: { src: string; cover: string | null; playing: boolean; onFail(): void }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (playing) void el.play().catch(() => {})
+    else el.pause()
+  }, [playing])
+  return (
+    <div className="cover-figure">
+      {cover && <img className="art-glow" src={cover} alt="" aria-hidden="true" draggable={false} />}
+      <div className="cover-art">
+        {cover ? <img src={cover} alt="" draggable={false} /> : <NoteIcon size={72} />}
+        <video ref={ref} src={src} muted loop playsInline preload="auto" disablePictureInPicture onCanPlay={(e) => (e.currentTarget.dataset.ready = '')} onError={onFail} />
+      </div>
+    </div>
+  )
+}
+
+interface StageProps {
+  state: PlayerState
+  position: number
+  /** Address of the track's video clip, if it has one and clips are wanted. */
+  clip: string | null
+  onClipFail(): void
+}
+
+function Stage({ state, position, clip, onClipFail }: StageProps) {
   const settings = useSettings()
   const track = state.track!
   const lyrics = useEngineData(`lyrics:${track.uri}`, (api) => api.lyrics(track.uri))
@@ -119,8 +147,8 @@ function Stage({ state, position }: { state: PlayerState; position: number }) {
           </>
         )}
       </aside>
-      <section className={`cover-card${state.isPlaying ? '' : ' is-paused'}`} aria-label="Aktueller Titel">
-        <Cover src={track.cover} />
+      <section className={`cover-card${state.isPlaying ? '' : ' is-paused'}${clip ? ' has-clip' : ''}`} aria-label="Aktueller Titel">
+        {clip ? <Clip key={clip} src={clip} cover={track.cover} playing={state.isPlaying} onFail={onClipFail} /> : <Cover src={track.cover} />}
         <div className="cover-meta swap-in" key={track.uri}>
           <h1 title={track.name}>{track.name}</h1>
           <p title={track.artists}>{track.artists}</p>
@@ -235,10 +263,10 @@ function Sheet({ open, onClose, children }: SheetProps) {
   )
 }
 
-export function NowPlaying({ open, onClose, state, position }: { open: boolean; onClose(): void; state: PlayerState; position: number }) {
+export function NowPlaying({ open, onClose, ...stage }: { open: boolean; onClose(): void } & StageProps) {
   return (
     <Sheet open={open} onClose={onClose}>
-      <Stage state={state} position={position} />
+      <Stage {...stage} />
     </Sheet>
   )
 }
