@@ -15,6 +15,8 @@ export interface Settings {
   background: string | null
   /** What a wide window shows to the right of the browsing views. */
   sidePanel: 'off' | 'queue' | 'lyrics' | 'cover'
+  /** Show a track's looping video clip in Now Playing, in place of the cover and behind everything. */
+  showClip: boolean
   /** How clear the glass surfaces are: 0 is the frosted default, 1 is nearly clear glass. */
   glass: number
   /** Closing the window keeps the music playing; the tray icon brings the window back. */
@@ -22,7 +24,7 @@ export interface Settings {
 }
 
 const KEY = 'reskin.settings'
-const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, glass: 0, sidePanel: 'off', closeToTray: false }
+const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, glass: 0, sidePanel: 'off', closeToTray: false }
 
 function load(): Settings {
   try {

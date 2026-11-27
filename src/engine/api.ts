@@ -1,5 +1,6 @@
 // What the UI can ask for, implemented against the web player's internal interfaces.
 
+import { canvasRequest, clipUrlIn } from '../core/canvas'
 import { albumFromGql, artistFromGql, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
 import { kindOf, type EngineApi, type PlayRequest, type RepeatMode } from '../core/protocol'
 import * as mutations from './mutations'
@@ -9,6 +10,8 @@ import { navigate, nextAnswer, pageFetch, session, songElement } from './net'
 type Json = any
 
 const WG = 'https://spclient.wg.spotify.com'
+/** Clips already looked up; null means the track has none. */
+const clips = new Map<string, string | null>()
 const LIKED = 'spotify:collection:tracks'
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const idOf = (uri: string): string => uri.split(':').at(-1) ?? ''
@@ -257,6 +260,33 @@ export const api: EngineApi = {
     const res = await spFetch(`${WG}/color-lyrics/v2/track/${idOf(trackUri)}?format=json&vocalRemoval=false&market=from_token`)
     if (!res.ok) return null
     return lyricsFromJson(await res.json())
+  },
+
+  async clip(trackUri) {
+    if (clips.has(trackUri)) return clips.get(trackUri)!
+    let url: string | null = null
+    // The page asks for the clip itself whenever it shows one; if it has, its request is repeated.
+    if (session.templates.canvas) {
+      const data = await gql('canvas', null, (v) => {
+        v.uri = trackUri
+      }).catch(() => null)
+      url = data ? clipUrlIn(JSON.stringify(data)) : null
+    }
+    // Otherwise the canvas service is asked directly, as Spotify's apps do.
+    if (!url) {
+      if (!session.spHeaders) throw new Error('Spotify-Sitzung noch nicht bereit')
+      const res = await pageFetch(`${WG}/canvaz-cache/v0/canvases`, {
+        method: 'POST',
+        headers: { ...session.spHeaders, accept: 'application/protobuf', 'content-type': 'application/x-protobuf' },
+        body: canvasRequest(trackUri)
+      })
+      if (!res.ok) throw new Error(`Kein Clip (${res.status})`)
+      // Read byte for byte, so the address survives as the plain text it is.
+      url = clipUrlIn(new TextDecoder('latin1').decode(await res.arrayBuffer()))
+    }
+    if (clips.size >= 300) clips.delete(clips.keys().next().value!)
+    clips.set(trackUri, url)
+    return url
   },
 
   play: playPaced,

@@ -13,7 +13,7 @@
     "withGlobalTauri": true,
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: https://*.scdn.co https://*.spotifycdn.com; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; img-src 'self' data: blob: https://*.scdn.co https://*.spotifycdn.com; media-src 'self' https://*.scdn.co https://*.spotifycdn.com; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost",
       "devCsp": null
     }
   },

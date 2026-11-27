@@ -370,6 +370,32 @@ img {
   filter: brightness(0.72);
 }
 
+/* The track's clip as the backdrop: softened and dimmed, so it is light and movement rather than a picture
+   competing with what lies on it. */
+.bg-clip-wrap {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.9s ease;
+}
+
+.bg-clip-wrap[data-state='closing'] {
+  opacity: 0;
+}
+
+.bg-clip video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(26px) saturate(1.25) brightness(0.62);
+  transform: scale(1.12);
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+
+.bg-clip video[data-ready] {
+  opacity: 1;
+}
+
 .bg-shade {
   position: absolute;
   inset: 0;
@@ -1368,6 +1394,47 @@ img {
     transform: scale(1.08);
     filter: blur(14px);
   }
+}
+
+/* With a clip the card is upright like the clip itself, and takes the height the stage has to give. */
+.cover-card.has-clip {
+  width: auto;
+  height: 100%;
+  max-height: 780px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+}
+
+.cover-card.has-clip .cover-figure {
+  height: 100%;
+  aspect-ratio: 9 / 16;
+}
+
+.cover-card.has-clip .cover-art {
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.cover-card.has-clip.is-paused .cover-figure {
+  transform: scale(0.94);
+}
+
+.cover-art video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+
+.cover-art video[data-ready] {
+  opacity: 1;
+}
+
+.cover-card.has-clip .cover-meta {
+  width: min(440px, 34vw);
 }
 
 .cover-meta {

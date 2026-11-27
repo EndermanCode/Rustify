@@ -170,6 +170,12 @@ export function Settings({ closing, onClose }: { closing?: boolean; onClose(): v
                 }}
               />
             </div>
+            <Switch
+              label="Video-Clips in Now Playing"
+              hint="Hat ein Titel einen Clip, läuft er statt des Covers und als Hintergrund."
+              checked={settings.showClip}
+              onChange={(showClip) => set({ showClip })}
+            />
             <Switch label="Akzentfarbe aus dem Cover" checked={settings.accentFromCover} onChange={(accentFromCover) => set({ accentFromCover })} />
             <Segmented
               label="Lyrics-Größe"

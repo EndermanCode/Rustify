@@ -126,6 +126,8 @@ export interface EngineApi {
   moreTracks(uri: string, offset: number): Promise<Track[]>
   artist(uri: string): Promise<ArtistPage>
   lyrics(trackUri: string): Promise<Lyrics | null>
+  /** Address of the track's short looping video clip, or null if it has none. */
+  clip(trackUri: string): Promise<string | null>
   play(request: PlayRequest): Promise<void>
   queueAdd(trackUri: string): Promise<void>
   toggle(): Promise<void>

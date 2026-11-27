@@ -9,7 +9,7 @@ import { Settings } from './components/Settings'
 import { TitleBar } from './components/TitleBar'
 import { TransportBar } from './components/TransportBar'
 import { NavContext, routeForUri, sameRoute, type Nav, type Route } from './nav'
-import { PlayerProvider, usePlayer, usePosition } from './player'
+import { PlayerProvider, useEngineData, usePlayer, usePosition } from './player'
 import { usePresence } from './presence'
 import { freshLogin } from './session'
 import { getSettings, useSettings } from './settings'
@@ -125,6 +125,9 @@ const routeKey = (route: Route): string => route.view + ('uri' in route ? route.
 /** Switches for looking at a particular state in the browser preview, e.g. `?browse`. */
 const PREVIEW = new URLSearchParams(location.search)
 
+/** Someone who asked for less motion keeps the still cover. */
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)')
+
 function Shell() {
   const { status, state, run, toggle, toast } = usePlayer()
   const settings = useSettings()
@@ -180,6 +183,13 @@ function Shell() {
     if (sidePanel) document.documentElement.dataset.panel = sidePanel
     else delete document.documentElement.dataset.panel
   }, [sidePanel])
+
+  // The track's looping video clip, where it has one. A clip that will not play is given up on.
+  const wantsClip = settings.showClip && loggedIn && !mini && !REDUCED_MOTION.matches
+  const clipAnswer = useEngineData(wantsClip && track ? `clip:${track.uri}` : null, (api) => api.clip(track!.uri))
+  const [brokenClip, setBrokenClip] = useState<string | null>(null)
+  const clipUrl = wantsClip && track && clipAnswer.status === 'ready' ? clipAnswer.data : null
+  const clip = clipUrl !== brokenClip ? clipUrl : null
 
   const cover = track?.cover ?? null
   useEffect(() => {
@@ -243,7 +253,8 @@ function Shell() {
     }
   })
 
-  const background = <Background cover={cover} image={settings.background} />
+  // Behind the browsing views the backdrop stays still; the clip runs only behind Now Playing.
+  const background = <Background cover={cover} image={settings.background} clip={sheetOpen ? clip : null} playing={state?.isPlaying} />
 
   if (mini) {
     return (
@@ -307,7 +318,7 @@ function Shell() {
         {sidePanel && state && <SidePanel kind={sidePanel} state={state} position={position} />}
       </div>
 
-      {state && track && <NowPlaying open={sheetOpen} onClose={() => setNowPlaying(false)} state={state} position={position} />}
+      {state && track && <NowPlaying open={sheetOpen} onClose={() => setNowPlaying(false)} state={state} position={position} clip={clip} onClipFail={() => setBrokenClip(clipUrl)} />}
 
       <div className="dock">
         {shownToast.value && (

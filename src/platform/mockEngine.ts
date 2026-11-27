@@ -106,6 +106,8 @@ export function createMockEngine(): Engine {
     album: (uri) => later(list(uri, 'album', 'Album 1', 'Nova Lane · 2025')),
     moreTracks: (_uri, offset) => later(offset < 30 ? tracks.map((t, i) => ({ ...t, uid: `more${offset + i}` })) : []),
     artist: (uri) => later<ArtistPage>({ uri, name: 'Nova Lane', image: cover(4), topTracks: tracks.slice(0, 5), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, String(2022 + i))) }),
+    // `?clip=<address>` gives every track that clip, for looking at the video layout.
+    clip: () => later(params.get('clip')),
     lyrics: () => later(params.has('nolyrics') ? null : { synced: true, lines: LINES.map((text, i) => ({ t: 20_000 + i * 5000, text })) }),
     async play(request) {
       const track = tracks.find((t) => t.uri === (request.trackUri ?? request.contextUri)) ?? tracks[0]
