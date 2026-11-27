@@ -11,6 +11,7 @@ import { Thumb, useTrackMenu } from '../components/lists'
 import { useMenu } from '../components/Menu'
 import { SpringValue } from '../motion'
 import { useEngineData, usePlayer } from '../player'
+import { useCrossfade } from '../presence'
 import { useSettings } from '../settings'
 
 // Lines light up slightly early so the eye arrives before the voice.
@@ -76,6 +77,24 @@ function QueueRow({ track, active }: { track: Track; active?: boolean }) {
   )
 }
 
+/** The cover with its glow. A new cover fades in over the previous one. */
+function Cover({ src }: { src: string | null }) {
+  const layers = useCrossfade(src, src, 700)
+  return (
+    <div className="cover-figure">
+      {layers.map((layer) => (
+        <img key={layer.key} className="art-glow" src={layer.item} alt="" aria-hidden="true" draggable={false} />
+      ))}
+      <div className="cover-art">
+        {src === null && <NoteIcon size={72} />}
+        {layers.map((layer) => (
+          <img key={layer.key} src={layer.item} alt="" draggable={false} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function Stage({ state, position }: { state: PlayerState; position: number }) {
   const settings = useSettings()
   const track = state.track!
@@ -101,8 +120,8 @@ function Stage({ state, position }: { state: PlayerState; position: number }) {
         )}
       </aside>
       <section className={`cover-card${state.isPlaying ? '' : ' is-paused'}`} aria-label="Aktueller Titel">
-        <div className="cover-art">{track.cover ? <img key={track.cover} src={track.cover} alt="" draggable={false} /> : <NoteIcon size={72} />}</div>
-        <div className="cover-meta">
+        <Cover src={track.cover} />
+        <div className="cover-meta swap-in" key={track.uri}>
           <h1 title={track.name}>{track.name}</h1>
           <p title={track.artists}>{track.artists}</p>
           {!state.activeHere && state.activeDevice && <p className="cover-device">Wiedergabe auf {state.activeDevice}</p>}

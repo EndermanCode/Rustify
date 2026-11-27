@@ -29,7 +29,11 @@ export function Transport({ state, large }: { state: PlayerState; large?: boolea
         <PrevIcon />
       </button>
       <button type="button" className="icon-btn play-btn" aria-label={state.isPlaying ? 'Pause' : 'Wiedergabe'} onClick={toggle}>
-        {state.isPlaying ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
+        {/* Both glyphs are there; one melts into the other instead of being swapped. */}
+        <span className="morph" data-on={state.isPlaying}>
+          <PauseIcon size={22} />
+          <PlayIcon size={22} />
+        </span>
       </button>
       <button type="button" className="icon-btn" aria-label="Nächster Titel" onClick={() => run((api) => api.next())}>
         <NextIcon />
@@ -144,8 +148,8 @@ export function TransportBar({ state, position, onExpand }: Props) {
   return (
     <footer className="transport material-thick">
       <button type="button" className="transport-track" onClick={onExpand} title="Now Playing öffnen">
-        <span className="thumb">{track.cover ? <img src={track.cover} alt="" draggable={false} /> : <NoteIcon size={16} />}</span>
-        <span className="row-text">
+        <span className="thumb">{track.cover ? <img key={track.cover} src={track.cover} alt="" draggable={false} /> : <NoteIcon size={16} />}</span>
+        <span className="row-text swap-in" key={track.uri}>
           <span className="row-title">{track.name}</span>
           <span className="row-sub">{track.artists}</span>
         </span>

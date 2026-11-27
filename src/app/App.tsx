@@ -9,6 +9,7 @@ import { TitleBar } from './components/TitleBar'
 import { TransportBar } from './components/TransportBar'
 import { NavContext, routeForUri, sameRoute, type Nav, type Route } from './nav'
 import { PlayerProvider, usePlayer, usePosition } from './player'
+import { usePresence } from './presence'
 import { freshLogin } from './session'
 import { getSettings, useSettings } from './settings'
 import { accentOf, applyAccent } from './theme/accent'
@@ -94,13 +95,16 @@ function Sidebar({ nav, onNowPlaying, hasTrack }: { nav: Nav; onNowPlaying(): vo
   )
 }
 
-function useHistory(startUri: string | null): Nav & { back(): void; forward(): void; canBack: boolean; canForward: boolean } {
-  const [history, setHistory] = useState<{ stack: Route[]; index: number }>(() => {
+type Direction = 'forward' | 'back'
+
+function useHistory(startUri: string | null): Nav & { back(): void; forward(): void; canBack: boolean; canForward: boolean; direction: Direction } {
+  // The direction of the last step decides from which side the next view arrives.
+  const [history, setHistory] = useState<{ stack: Route[]; index: number; direction: Direction }>(() => {
     const start = startUri === 'search' ? ({ view: 'search' } as const) : startUri ? routeForUri(startUri) : null
-    return start ? { stack: [{ view: 'library' }, start], index: 1 } : { stack: [{ view: 'library' }], index: 0 }
+    return start ? { stack: [{ view: 'library' }, start], index: 1, direction: 'forward' } : { stack: [{ view: 'library' }], index: 0, direction: 'forward' }
   })
   const go = useCallback((route: Route) => {
-    setHistory((h) => (sameRoute(h.stack[h.index], route) ? h : { stack: [...h.stack.slice(0, h.index + 1), route], index: h.index + 1 }))
+    setHistory((h) => (sameRoute(h.stack[h.index], route) ? h : { stack: [...h.stack.slice(0, h.index + 1), route], index: h.index + 1, direction: 'forward' }))
   }, [])
   const open = useCallback(
     (uri: string) => {
@@ -109,9 +113,9 @@ function useHistory(startUri: string | null): Nav & { back(): void; forward(): v
     },
     [go]
   )
-  const back = useCallback(() => setHistory((h) => ({ ...h, index: Math.max(0, h.index - 1) })), [])
-  const forward = useCallback(() => setHistory((h) => ({ ...h, index: Math.min(h.stack.length - 1, h.index + 1) })), [])
-  return { route: history.stack[history.index], go, open, back, forward, canBack: history.index > 0, canForward: history.index < history.stack.length - 1 }
+  const back = useCallback(() => setHistory((h) => ({ ...h, index: Math.max(0, h.index - 1), direction: 'back' })), [])
+  const forward = useCallback(() => setHistory((h) => ({ ...h, index: Math.min(h.stack.length - 1, h.index + 1), direction: 'forward' })), [])
+  return { route: history.stack[history.index], direction: history.direction, go, open, back, forward, canBack: history.index > 0, canForward: history.index < history.stack.length - 1 }
 }
 
 const routeKey = (route: Route): string => route.view + ('uri' in route ? route.uri : '')
@@ -130,6 +134,9 @@ function Shell() {
   const track = state?.track ?? null
   const loggedIn = status.loggedIn === true
   const sheetOpen = nowPlaying && track !== null && loggedIn
+  // Both leave the way they came, so they stay mounted for the length of their exit.
+  const settingsPanel = usePresence(settingsOpen ? true : null, 280)
+  const shownToast = usePresence(toast, 220)
 
   const { go: historyGo, open: historyOpen, route } = history
   // Going anywhere in the browser part brings it to the front.
@@ -280,7 +287,7 @@ function Shell() {
 
       <div className="shell" inert={sheetOpen}>
         <Sidebar nav={nav} hasTrack={track !== null} onNowPlaying={() => setNowPlaying(true)} />
-        <div className="content" key={routeKey(route)}>
+        <div className="content" key={routeKey(route)} data-direction={history.direction}>
           {route.view === 'search' && <SearchView />}
           {route.view === 'library' && <LibraryView />}
           {route.view === 'list' && <ListView uri={route.uri} />}
@@ -291,9 +298,14 @@ function Shell() {
       {state && track && <NowPlaying open={sheetOpen} onClose={() => setNowPlaying(false)} state={state} position={position} />}
 
       <div className="dock">
-        {toast && (
-          <div key={toast.id} className={`toast material-thick${toast.kind === 'error' ? ' is-error' : ''}`} role={toast.kind === 'error' ? 'alert' : 'status'}>
-            {toast.text}
+        {shownToast.value && (
+          <div
+            key={shownToast.value.id}
+            className={`toast material-thick${shownToast.value.kind === 'error' ? ' is-error' : ''}`}
+            role={shownToast.value.kind === 'error' ? 'alert' : 'status'}
+            data-state={shownToast.closing ? 'closing' : 'open'}
+          >
+            {shownToast.value.text}
           </div>
         )}
         {status.blocked && (
@@ -311,7 +323,7 @@ function Shell() {
         {state && track && <TransportBar state={state} position={position} onExpand={() => setNowPlaying((v) => !v)} />}
       </div>
 
-      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
+      {settingsPanel.value && <Settings closing={settingsPanel.closing} onClose={() => setSettingsOpen(false)} />}
     </NavContext.Provider>
   )
 }

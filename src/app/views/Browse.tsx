@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Track, TrackList } from '../../core/protocol'
 import { engine } from '../../platform/engine'
 import { NoteIcon, PlayIcon, SearchIcon } from '../components/icons'
-import { Cards, Loading, TrackRows } from '../components/lists'
+import { Art, Cards, Empty, Loading, TrackRows } from '../components/lists'
 import { useEngineData, usePlayer } from '../player'
 
 /** The search text survives leaving the search view and coming back. */
@@ -33,11 +33,15 @@ export function SearchView() {
         <input ref={inputRef} value={text} placeholder="Songs, Künstler, Alben und Playlists" spellCheck={false} onChange={(e) => setText(e.target.value)} />
       </label>
       {!query ? (
-        <p className="view-status">Wonach möchtest du suchen?</p>
+        <Empty icon={<SearchIcon size={30} />} title="Wonach möchtest du suchen?">
+          Songs, Künstler, Alben und Playlists – tippe einfach los.
+        </Empty>
       ) : result.status !== 'ready' ? (
-        <Loading result={result} />
+        <Loading result={result} shape="tracks" />
       ) : result.data.tracks.length + result.data.artists.length + result.data.albums.length + result.data.playlists.length === 0 ? (
-        <p className="view-status">Nichts gefunden für „{query}“.</p>
+        <Empty icon={<SearchIcon size={30} />} title={`Nichts gefunden für „${query}“`}>
+          Prüfe die Schreibweise oder versuche es mit einem anderen Begriff.
+        </Empty>
       ) : (
         <>
           {result.data.tracks.length > 0 && (
@@ -66,7 +70,15 @@ export function LibraryView() {
   return (
     <div className="view">
       <h1 className="view-title">Bibliothek</h1>
-      {result.status !== 'ready' ? <Loading result={result} /> : result.data.length === 0 ? <p className="view-status">Deine Bibliothek ist leer.</p> : <Cards items={result.data} />}
+      {result.status !== 'ready' ? (
+        <Loading result={result} shape="cards" />
+      ) : result.data.length === 0 ? (
+        <Empty icon={<NoteIcon size={30} />} title="Deine Bibliothek ist leer">
+          Was du bei Spotify speicherst, erscheint hier.
+        </Empty>
+      ) : (
+        <Cards items={result.data} />
+      )}
     </div>
   )
 }
@@ -74,7 +86,11 @@ export function LibraryView() {
 function Header({ image, round, kicker, title, subtitle, onPlay, pending }: { image: string | null; round?: boolean; kicker: string; title: string; subtitle: string; onPlay?(): void; pending?: boolean }) {
   return (
     <header className="view-header">
-      <span className={`view-art${round ? ' is-round' : ''}`}>{image ? <img src={image} alt="" draggable={false} /> : <NoteIcon size={56} />}</span>
+      <span className={`view-figure${round ? ' is-round' : ''}`}>
+        {/* The picture's own colours, spilled softly onto the surface it lies on. */}
+        {image && <img className="art-glow" src={image} alt="" aria-hidden="true" draggable={false} />}
+        <span className="view-art">{image ? <Art src={image} /> : <NoteIcon size={56} />}</span>
+      </span>
       <div>
         <p className="kicker">{kicker}</p>
         <h1>{title}</h1>
@@ -132,7 +148,7 @@ export function ListView({ uri }: { uri: string }) {
   const result = useEngineData(uri, (api) => (isAlbum ? api.album(uri) : api.playlist(uri)))
   const list = result.status === 'ready' ? result.data : null
   const more = useMoreTracks(list)
-  if (!list) return <div className="view">{result.status !== 'ready' && <Loading result={result} />}</div>
+  if (!list) return <div className="view">{result.status !== 'ready' && <Loading result={result} shape="page" />}</div>
   const tracks = [...list.tracks, ...more.extra].filter((track) => !removed.has(track))
   const liked = list.kind === 'collection'
   const canRemove = liked || (list.kind === 'playlist' && list.editable !== false)
@@ -185,7 +201,7 @@ export function ListView({ uri }: { uri: string }) {
 export function ArtistView({ uri }: { uri: string }) {
   const { play, pending } = usePlayer()
   const result = useEngineData(uri, (api) => api.artist(uri))
-  if (result.status !== 'ready') return <div className="view"><Loading result={result} /></div>
+  if (result.status !== 'ready') return <div className="view"><Loading result={result} shape="page" /></div>
   const artist = result.data
 
   return (

@@ -1,10 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-
-interface Layer {
-  key: number
-  src: string
-  kind: 'cover' | 'image'
-}
+import { useMemo } from 'react'
+import { useCrossfade } from '../presence'
 
 interface Props {
   cover: string | null
@@ -16,25 +11,15 @@ interface Props {
 export function Background({ cover, image }: Props) {
   const src = image ?? cover
   const kind = image ? 'image' : 'cover'
-  const [layers, setLayers] = useState<Layer[]>([])
-  const counter = useRef(0)
-
-  useEffect(() => {
-    if (!src) {
-      setLayers([])
-      return
-    }
-    // Keep the previous layer underneath until the new one has faded in.
-    setLayers((old) => [...old.slice(-1), { src, kind, key: ++counter.current }])
-    const t = setTimeout(() => setLayers((old) => old.slice(-1)), 1400)
-    return () => clearTimeout(t)
-  }, [src, kind])
+  const current = useMemo(() => (src ? { src, kind } : null), [src, kind])
+  // The previous layer stays underneath until the new one has faded in.
+  const layers = useCrossfade(current, src ? `${kind}:${src}` : null, 1400)
 
   return (
     <div className="background" aria-hidden="true">
       {layers.map((layer) => (
-        <div key={layer.key} className={`bg-layer bg-${layer.kind}`}>
-          <img src={layer.src} alt="" draggable={false} />
+        <div key={layer.key} className={`bg-layer bg-${layer.item.kind}`}>
+          <img src={layer.item.src} alt="" draggable={false} />
         </div>
       ))}
       <div className="bg-shade" />

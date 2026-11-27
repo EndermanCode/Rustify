@@ -8,9 +8,9 @@ export function MiniPlayer({ state, position, onRestore }: { state: PlayerState 
   const track = state?.track ?? null
   return (
     <main className="mini" data-tauri-drag-region>
-      <span className="mini-art">{track?.cover ? <img src={track.cover} alt="" draggable={false} /> : <NoteIcon size={28} />}</span>
+      <span className="mini-art">{track?.cover ? <img key={track.cover} src={track.cover} alt="" draggable={false} /> : <NoteIcon size={28} />}</span>
       <div className="mini-main" data-tauri-drag-region>
-        <div className="mini-text" data-tauri-drag-region>
+        <div className="mini-text swap-in" key={track?.uri ?? ''} data-tauri-drag-region>
           <span className="row-title">{track?.name ?? 'Nichts läuft'}</span>
           <span className="row-sub">{track?.artists ?? 'Wähle im großen Fenster etwas aus.'}</span>
         </div>

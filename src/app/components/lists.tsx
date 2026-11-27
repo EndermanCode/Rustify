@@ -1,18 +1,42 @@
 // Shared building blocks for lists of tracks and cards of albums, artists and playlists.
 
-import { formatTime, type Entity, type Track } from '../../core/protocol'
+import type { CSSProperties, ReactNode } from 'react'
+import { formatTime, kindOf, type Entity, type Track } from '../../core/protocol'
 import { shareUrl, useNav } from '../nav'
 import { usePlayer } from '../player'
-import { MoreIcon, NoteIcon, PlayIcon } from './icons'
+import { MoreIcon, NoteIcon, PauseIcon, PlayIcon } from './icons'
 import { useMenu, type MenuItem } from './Menu'
+
+/** A picture that fades in once it has loaded, instead of popping in. */
+export function Art({ src, lazy }: { src: string; lazy?: boolean }) {
+  return (
+    <img
+      className="art"
+      src={src}
+      alt=""
+      loading={lazy ? 'lazy' : undefined}
+      draggable={false}
+      // Pictures from the cache are complete before the load event could be heard.
+      ref={(el) => {
+        if (el?.complete) el.dataset.loaded = ''
+      }}
+      onLoad={(e) => (e.currentTarget.dataset.loaded = '')}
+      onError={(e) => (e.currentTarget.dataset.loaded = '')}
+    />
+  )
+}
 
 export function Thumb({ src, round, size }: { src: string | null; round?: boolean; size?: number }) {
   return (
     <span className={`thumb${round ? ' is-round' : ''}`} style={size ? { width: size, height: size } : undefined}>
-      {src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <NoteIcon size={16} />}
+      {src ? <Art src={src} lazy /> : <NoteIcon size={16} />}
     </span>
   )
 }
+
+/** Only the first rows arrive one after the other; rows loaded later are simply there. */
+const STAGGER = 14
+const stagger = (i: number): CSSProperties | undefined => (i < STAGGER ? ({ '--i': i } as CSSProperties) : undefined)
 
 /** Three bars that move while the track plays. */
 export function Equalizer({ paused }: { paused?: boolean }) {
@@ -80,6 +104,7 @@ export function TrackRows({ tracks, onPlay, showAlbum, numbered, menuExtra }: Tr
           <li
             key={`${track.uid ?? track.uri}-${i}`}
             className={`track${isCurrent ? ' is-playing' : ''}${isPending ? ' is-pending' : ''}`}
+            style={stagger(i)}
             onDoubleClick={() => !isCurrent && onPlay(track, i)}
             onContextMenu={(e) => menu.openAt(e, items())}
           >
@@ -105,26 +130,106 @@ export function TrackRows({ tracks, onPlay, showAlbum, numbered, menuExtra }: Tr
 
 export function Cards({ items }: { items: Entity[] }) {
   const { open } = useNav()
+  const { play, pending, state, toggle } = usePlayer()
+  const context = state?.contextUri
   return (
     <ul className="cards">
-      {items.map((item) => (
-        <li key={item.uri}>
-          <button type="button" className="card" onClick={() => open(item.uri)}>
-            <span className={`card-art${item.kind === 'artist' ? ' is-round' : ''}`}>{item.image ? <img src={item.image} alt="" loading="lazy" draggable={false} /> : <NoteIcon size={36} />}</span>
-            <span className="row-title">{item.name}</span>
-            <span className="row-sub">{item.subtitle}</span>
-          </button>
-        </li>
-      ))}
+      {items.map((item, i) => {
+        // Liked songs play under a different address than the one they are opened with.
+        const playable = kindOf(item.uri) !== 'collection'
+        const isCurrent = playable && context === item.uri
+        const isPlaying = isCurrent && state?.isPlaying === true
+        return (
+          <li key={item.uri} className={`card${item.kind === 'artist' ? ' is-round' : ''}${isCurrent ? ' is-current' : ''}`} style={stagger(i)}>
+            <button type="button" className="card-main" onClick={() => open(item.uri)}>
+              <span className="card-art">{item.image ? <Art src={item.image} lazy /> : <NoteIcon size={36} />}</span>
+              <span className="row-title">{item.name}</span>
+              <span className="row-sub">{item.subtitle}</span>
+            </button>
+            {playable && (
+              <span className="card-overlay">
+                <button type="button" className="card-play" aria-label={isPlaying ? `${item.name} pausieren` : `${item.name} abspielen`} onClick={() => (isCurrent ? toggle() : play({ contextUri: item.uri }))}>
+                  {pending === item.uri ? (
+                    <span className="spinner" />
+                  ) : (
+                    <span className="morph" data-on={isPlaying}>
+                      <PauseIcon size={20} />
+                      <PlayIcon size={20} />
+                    </span>
+                  )}
+                </button>
+              </span>
+            )}
+          </li>
+        )
+      })}
     </ul>
   )
 }
 
-export function Loading({ result }: { result: { status: 'loading' } | { status: 'error'; message: string } }) {
+/** A quiet message with a picture, for views that have nothing to list. */
+export function Empty({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      <span className="empty-mark">{icon}</span>
+      <p className="empty-title">{title}</p>
+      {children && <p>{children}</p>}
+    </div>
+  )
+}
+
+const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i)
+
+/** Grey shapes where the content is about to be, so loading does not change the layout. */
+function Skeleton({ shape }: { shape: 'tracks' | 'cards' | 'page' }) {
+  return (
+    <div className="skeleton" role="status" aria-label="Lädt">
+      {shape === 'page' && (
+        <div className="view-header">
+          <span className="view-art bone" />
+          <div>
+            <span className="bone" style={{ width: 60, height: 12 }} />
+            <span className="bone" style={{ width: 'min(340px, 40vw)', height: 44 }} />
+            <span className="bone" style={{ width: 150, height: 14 }} />
+          </div>
+        </div>
+      )}
+      {shape === 'cards' ? (
+        <div className="cards">
+          {range(6).map((i) => (
+            <div key={i} className="card">
+              <span className="card-art bone" />
+              <span className="bone" style={{ width: '70%', height: 12, marginTop: 4 }} />
+              <span className="bone" style={{ width: '40%', height: 10, marginTop: 6 }} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="tracks">
+          {range(7).map((i) => (
+            <div key={i} className="track">
+              <span className="thumb bone" />
+              <span className="row-text" style={{ gap: 7 }}>
+                <span className="bone" style={{ width: `${180 - ((i * 37) % 90)}px`, height: 12 }} />
+                <span className="bone" style={{ width: `${110 - ((i * 23) % 50)}px`, height: 10 }} />
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function Loading({ result, shape }: { result: { status: 'loading' } | { status: 'error'; message: string }; shape?: 'tracks' | 'cards' | 'page' }) {
   return result.status === 'loading' ? (
-    <p className="view-status" role="status">
-      <span className="spinner" /> Lädt …
-    </p>
+    shape ? (
+      <Skeleton shape={shape} />
+    ) : (
+      <p className="view-status" role="status">
+        <span className="spinner" /> Lädt …
+      </p>
+    )
   ) : (
     <p className="view-status" role="alert">
       Das hat nicht geklappt: {result.message}

@@ -1,6 +1,6 @@
 // Settings, shown as a modal panel over the dimmed app.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { engine } from '../../platform/engine'
 import { usePlayer, type SleepTimer } from '../player'
 import { freshLogin } from '../session'
@@ -20,10 +20,19 @@ function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange
 }
 
 function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
+  const group = useRef<HTMLDivElement>(null)
+  const [thumb, setThumb] = useState<CSSProperties | null>(null)
+  // One highlight that glides to the chosen option, rather than one switching off and another on.
+  useLayoutEffect(() => {
+    const el = group.current?.querySelector<HTMLElement>('[aria-checked="true"]')
+    setThumb(el ? { width: el.offsetWidth, transform: `translateX(${el.offsetLeft}px)` } : null)
+  }, [value, options])
+
   return (
     <div className="setting">
       <span className="setting-text">{label}</span>
-      <div className="segmented" role="radiogroup" aria-label={label}>
+      <div ref={group} className="segmented" role="radiogroup" aria-label={label}>
+        {thumb && <span className="segmented-thumb" style={thumb} aria-hidden="true" />}
         {options.map(([key, text]) => (
           <button key={key} type="button" role="radio" aria-checked={key === value} onClick={() => onChange(key)}>
             {text}
@@ -65,7 +74,7 @@ const SHORTCUTS: [string, string][] = [
   ['Strg + ,', 'Einstellungen']
 ]
 
-export function Settings({ onClose }: { onClose(): void }) {
+export function Settings({ closing, onClose }: { closing?: boolean; onClose(): void }) {
   const settings = useSettings()
   const { sleep, setSleep, run, notify } = usePlayer()
   const panel = useRef<HTMLDivElement>(null)
@@ -101,7 +110,7 @@ export function Settings({ onClose }: { onClose(): void }) {
   }
 
   return (
-    <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="scrim" data-state={closing ? 'closing' : 'open'} inert={closing} onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={panel} className="modal material-thick" role="dialog" aria-modal="true" aria-label="Einstellungen" tabIndex={-1}>
         <header className="modal-header">
           <h2>Einstellungen</h2>
