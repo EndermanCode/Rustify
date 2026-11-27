@@ -254,7 +254,7 @@ function Shell() {
   })
 
   // Behind the browsing views the backdrop stays still; the clip runs only behind Now Playing.
-  const background = <Background cover={cover} image={settings.background} clip={sheetOpen ? clip : null} playing={state?.isPlaying} />
+  const background = <Background cover={cover} image={settings.background} clip={sheetOpen && settings.clipBackdrop ? clip : null} playing={state?.isPlaying} />
 
   if (mini) {
     return (

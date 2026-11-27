@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canvasRequest, clipUrlIn } from './canvas'
+import { canvasRequest, clipUrlIn, retarget } from './canvas'
 
 describe('canvasRequest', () => {
   it('wraps the uri in two length-prefixed fields', () => {
@@ -7,6 +7,18 @@ describe('canvasRequest', () => {
     const bytes = canvasRequest(uri)
     expect([...bytes.slice(0, 4)]).toEqual([0x0a, uri.length + 2, 0x0a, uri.length])
     expect(new TextDecoder().decode(bytes.slice(4))).toBe(uri)
+  })
+})
+
+describe('retarget', () => {
+  it('replaces the track whatever the variable is called', () => {
+    const variables = { trackUri: 'spotify:track:old', locale: 'de' }
+    expect(retarget(variables, 'spotify:track:new')).toBe(true)
+    expect(variables).toEqual({ trackUri: 'spotify:track:new', locale: 'de' })
+  })
+
+  it('reports a request that names no track', () => {
+    expect(retarget({ uri: 'spotify:album:x', limit: 5 }, 'spotify:track:new')).toBe(false)
   })
 })
 
