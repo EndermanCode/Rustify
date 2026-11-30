@@ -1,89 +1,69 @@
 # Spotify Reskin
 
-Eigener Desktop-Player für Spotify im Glas-Look: Now-Playing-Ansicht mit Uhr, Cover, Queue und synchronen Lyrics, dazu Suche, Bibliothek, Playlists, Alben und Künstlerseiten.
+Ein eigener Desktop-Player für Spotify im Glas-Look – mit großer Now-Playing-Ansicht, synchronen Lyrics, Uhr und Mini-Player.
 
-Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne Client-ID.
+Du meldest dich ganz normal mit deinem Spotify-Konto an. Ein Developer-Konto oder eine Client-ID brauchst du nicht.
 
-> **Stand:** Version 0.2.2. Oberfläche, Datenabruf, Befehle und Installer sind fertig. Dass Spotify der App zeitweise die Wiedergabe-Lizenzen verweigert, lässt sich von der App aus nicht verhindern; sie begrenzt den Schaden und bietet die Abhilfe direkt an (siehe „Bekannte Probleme“).
+> **Hinweis:** Die App ist inoffiziell und steht in keiner Verbindung zu Spotify. Sie ist von Spotifys Nutzungsbedingungen nicht gedeckt und kann nach Änderungen bei Spotify vorübergehend nicht funktionieren. Nutzung auf eigene Verantwortung.
 
 ## Funktionen
 
-- **Now Playing** als Blatt, das aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt: Uhr, Cover, Warteschlange, synchrone Lyrics
-- Suche, Bibliothek, Playlists, Alben, Künstlerseiten, mit Zurück/Vor und Kontextmenü pro Titel
-- Lange Listen laden beim Scrollen nach
-- Geräteauswahl (Spotify Connect), Lautstärke, Zufall, Wiederholen
-- Spielt ein anderes Gerät (Handy, Desktop-App), zeigt die App trotzdem Titel, Cover, Warteschlange und Lyrics und steuert es fern
-- Titel per Kontextmenü zu Playlists und Lieblingssongs hinzufügen, in der Liste selbst wieder entfernen
-- Uhr mit vier Stilen, drei Größen, Sekunden und Datum (Einstellungen → Uhr)
-- Mini-Player (kleines Fenster, immer im Vordergrund)
-- Symbol im Infobereich mit Wiedergabe-Befehlen; auf Wunsch läuft die Musik beim Schließen weiter
-- Sleep-Timer, eigenes Hintergrundbild, Akzentfarbe aus dem Cover
-- Tastenkürzel (Liste in den Einstellungen)
-
-## Wie es funktioniert
-
-Die App ist eine Tauri-2-Anwendung (Rust) mit zwei Fenstern:
-
-- **Hauptfenster:** die eigene React-Oberfläche.
-- **Engine-Fenster (unsichtbar):** Spotifys offizieller Web-Player `open.spotify.com` in Microsofts WebView2. Er übernimmt Login, Kopierschutz und Ton und wird nur zum Anmelden sichtbar.
-
-Ein in das Engine-Fenster eingefügtes Skript beobachtet den Datenverkehr der Seite und spricht dieselben internen Schnittstellen an wie sie: den geteilten Wiedergabe-Status (inklusive Queue), die GraphQL-Abfragen für Suche und Bibliothek, die Player-Befehle und die Lyrics. Beide Fenster tauschen sich über Tauri-Events aus.
-
-Das ist **inoffiziell**: von Spotifys Bedingungen nicht gedeckt und kann nach Änderungen bei Spotify brechen. Gedacht für den Eigengebrauch.
+- **Now Playing:** Cover, Uhr, Warteschlange und synchrone Lyrics in einer Ansicht, die aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt
+- **Video-Clips:** Hat ein Titel einen Clip, läuft er in Now Playing – auf Wunsch auch als Hintergrund
+- **Stöbern:** Suche, Bibliothek, Playlists, Alben und Künstlerseiten, mit Zurück/Vor
+- **Playlists pflegen:** Titel per Rechtsklick zu Playlists und Lieblingssongs hinzufügen und wieder entfernen
+- **Spotify Connect:** Wiedergabe auf ein anderes Gerät legen – oder Handy und Desktop-App von hier aus fernsteuern, samt Titel, Cover, Warteschlange und Lyrics
+- **Mini-Player:** kleines Fenster, das immer im Vordergrund bleibt
+- **Im Hintergrund:** Symbol im Infobereich mit Wiedergabe-Befehlen; auf Wunsch läuft die Musik beim Schließen weiter
+- **Sleep-Timer:** nach einer festen Zeit oder am Ende des Titels
+- **Aussehen:** eigenes Hintergrundbild, Akzentfarbe aus dem Cover, Transparenz, Lyrics-Größe, Uhr in vier Stilen und drei Größen
 
 ## Voraussetzungen
 
-- Windows mit WebView2 (bei Windows 11 vorhanden)
-- Node.js 22+, Rust (stable, MSVC) und die Visual Studio Build Tools mit C++-Workload
+- Windows 10 oder 11 (64 Bit)
 - Spotify Premium
+- Microsoft WebView2 – bei Windows 11 bereits vorhanden
 
-## Entwickeln
+macOS und Linux werden nicht unterstützt.
 
-```bash
-npm install
-```
+## Installation
 
-```bash
-npm run dev
-```
+1. Lade unter [Releases](https://github.com/EndermanCode/Rustify/releases/latest) die Datei `Spotify Reskin_<Version>_x64-setup.exe` herunter.
+2. Starte das Setup. Es installiert nur für dein Benutzerkonto und braucht keine Administratorrechte.
+3. Das Setup ist nicht signiert, deshalb warnt Windows SmartScreen beim ersten Start. Mit **Weitere Informationen → Trotzdem ausführen** geht es weiter.
+4. Öffne „Spotify Reskin“ über das Startmenü und melde dich mit deinem Spotify-Konto an.
 
-| Befehl | Zweck |
+**Aktualisieren:** Die App aktualisiert sich nicht selbst. Lade für eine neue Version das aktuelle Setup herunter und führe es aus.
+
+**Deinstallieren:** über *Einstellungen → Apps* in Windows.
+
+## Tastenkürzel
+
+| Taste | Aktion |
 | --- | --- |
-| `npm run dev` | App starten (baut das Engine-Skript, startet Vite und Tauri) |
-| `npm run dev:ui` | Nur die Oberfläche im Browser, mit Beispieldaten statt Spotify |
-| `npm run build` | Installer bauen (NSIS-Setup, siehe unten) |
-| `npm run typecheck` | TypeScript prüfen |
-| `npm test` | Unit-Tests (Vitest) |
+| Leertaste | Wiedergabe / Pause |
+| Strg + → / ← | Nächster / vorheriger Titel |
+| → / ← | 5 Sekunden vor / zurück |
+| Strg + ↑ / ↓ | Lauter / leiser |
+| M | Stumm |
+| Strg + K | Suche |
+| Strg + L | Now Playing ein / aus |
+| Strg + M | Mini-Player |
+| Alt + ← / → | Zurück / vor |
+| Strg + , | Einstellungen |
 
-Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings`, `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren).
+## Wenn etwas nicht klappt
 
-## Installer
+**Titel werden nach wenigen Sekunden übersprungen.** Spotify verweigert der App dann zeitweise die Wiedergabe. Die App pausiert in diesem Fall von selbst und bietet **Neu anmelden** an – danach läuft es wieder. Es hilft, nicht sehr schnell hintereinander durch viele Titel zu springen.
 
-`npm run build` erzeugt `Spotify Reskin_<Version>_x64-setup.exe` unter `%LOCALAPPDATA%spotify-reskin-build	argeteleaseundle
-sis`. Das Setup installiert für den aktuellen Benutzer (keine Administratorrechte), legt einen Startmenü-Eintrag an und bringt einen Deinstaller mit. Es ist nicht signiert; Windows SmartScreen fragt deshalb beim ersten Start nach.
+**Die App bleibt beim Laden hängen oder zeigt nichts an.** Melde dich in den Einstellungen unter *Konto* ab und wieder an. Hilft das nicht, kann Spotify etwas geändert haben; schau dann nach einer neueren Version.
 
-## Aufbau
+**Ein Fehler oder ein Wunsch?** Erstelle ein [Issue](https://github.com/EndermanCode/Rustify/issues).
 
-| Ordner | Inhalt |
-| --- | --- |
-| `src/core` | Reine Logik mit Tests: Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Akzentfarbe |
-| `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists (`mutations.ts`), Diagnoselauf (`selftest.ts`) |
-| `src/platform` | Verbindung der Oberfläche zur Engine, plus Beispiel-Engine für den Browser |
-| `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles |
-| `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen |
-| `reference/spike` | Testskripte aus der Machbarkeitsprüfung |
+## Datenschutz
 
-Der Build-Ordner von Rust liegt bewusst außerhalb des Projekts (`src-tauri/.cargo/config.toml`), damit Nextcloud nicht mehrere GB synchronisiert.
+Die App spricht ausschließlich mit Spotify. Deine Anmeldung bleibt auf deinem Rechner; es werden keine Daten an Dritte gesendet.
 
-## Diagnose
+## Für Entwickler
 
-`RESKIN_SELFTEST=1` lässt die Engine nach dem Start einen Prüflauf gegen den echten Player fahren. `RESKIN_PROBE=1` startet nichts, sondern schreibt 15 s nach dem Start einmal auf, wie der Wiedergabe-Status gerade aussieht (nur Feldnamen und Statuscodes). Ergebnisse und Fehler der Engine stehen in `%LOCALAPPDATA%\local.spotifyreskin.app\logs\engine.log` (ohne Token).
-
-## Bekannte Probleme
-
-- **Lizenz-Sperre:** Spotify verweigert der Sitzung der App zeitweise alle Wiedergabe-Lizenzen; Titel werden dann nach wenigen Sekunden übersprungen. Sehr wahrscheinlich auslösend: Aufrufe von Spotifys öffentlicher Web-API mit dieser Sitzung (deshalb ist sie im Code tabu). Vermutlich auslösend: sehr schnelle Titelwechsel. Was die App dagegen tut:
-  - Titelstarts werden gedrosselt (höchstens einer alle 1,2 s, von mehreren Klicks zählt der letzte), schnelles Weiterschalten ebenso.
-  - Nach zwei verweigerten Lizenzen in Folge pausiert die Engine, statt Titel um Titel zu überspringen, und die Oberfläche bietet „Neu anmelden“ an. Das verwirft die Sitzung (Cookies, Speicher, Gerätekennung); eine frische Sitzung hat die Sperre bisher jedes Mal aufgehoben.
-  - Spulen und Weiterschalten laufen über die Wege, die Spotifys Seite selbst benutzt (ihre Knöpfe und Medientasten-Handler).
-- Ein Updater fehlt; neue Versionen werden über das Setup installiert.
-- Nur Windows: auf macOS und Linux bringt die System-Webview den nötigen Kopierschutz nicht mit.
+Aufbau, Build und Diagnose stehen in [DEVELOPMENT.md](DEVELOPMENT.md).
