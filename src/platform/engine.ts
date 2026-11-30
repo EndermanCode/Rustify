@@ -29,6 +29,10 @@ export interface Shell {
   /** Forgets the Spotify login and all stored data, giving a brand-new session. */
   resetSession(): Promise<void>
   version(): Promise<string>
+  /** The version of a newer release of the app, or null if there is none. */
+  checkUpdate(): Promise<string | null>
+  /** Downloads and installs that release without showing the setup; the app restarts when it is done. */
+  installUpdate(version: string): Promise<void>
 }
 
 const CALL_TIMEOUT_MS = 20_000
@@ -110,7 +114,9 @@ function createTauriEngine(): Engine {
       miniPlayer: (on) => invoke('mini_player', { on }),
       setCloseToTray: (enabled) => invoke('set_close_to_tray', { enabled }),
       resetSession: () => invoke('reset_session'),
-      version: getVersion
+      version: getVersion,
+      checkUpdate: () => invoke('update_check'),
+      installUpdate: (version) => invoke('update_install', { version })
     }
   }
 }

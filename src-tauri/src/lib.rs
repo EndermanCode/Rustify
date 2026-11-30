@@ -1,6 +1,8 @@
 //! Shell of the app: our own UI window plus a hidden window running Spotify's web player ("engine").
 //! The engine does login, DRM and audio; a script injected into it talks to the UI through events.
 
+mod update;
+
 use std::{
     fs::OpenOptions,
     io::Write,
@@ -101,6 +103,33 @@ async fn mini_player(window: WebviewWindow, shell: State<'_, Shell>, on: bool) -
     Ok(())
 }
 
+/// Only the app's own window may ask for updates, not the page running in the engine window.
+fn own_window(window: &WebviewWindow) -> Result<(), String> {
+    if window.label() == "main" { Ok(()) } else { Err("not allowed".into()) }
+}
+
+/// The version of a newer release on GitHub, if there is one. Builds for development never update.
+#[tauri::command]
+async fn update_check(app: AppHandle, window: WebviewWindow) -> Result<Option<String>, String> {
+    own_window(&window)?;
+    if cfg!(debug_assertions) {
+        return Ok(None);
+    }
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || update::newer_than(&current)).await.map_err(|err| err.to_string())?
+}
+
+/// Downloads the setup of that version, starts it silently and quits; the setup starts the new version.
+#[tauri::command]
+async fn update_install(app: AppHandle, window: WebviewWindow, version: String) -> Result<(), String> {
+    own_window(&window)?;
+    let current = app.package_info().version.to_string();
+    let setup = tauri::async_runtime::spawn_blocking(move || update::download(&version, &current)).await.map_err(|err| err.to_string())??;
+    update::run_setup(&setup)?;
+    app.exit(0);
+    Ok(())
+}
+
 fn append(path: &PathBuf, line: &str) {
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "{line}");
@@ -159,7 +188,7 @@ pub fn run() {
         // Two instances would mean two web players fighting over the same Spotify session.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .manage(Shell::default())
-        .invoke_handler(tauri::generate_handler![engine_visible, reset_session, set_close_to_tray, mini_player])
+        .invoke_handler(tauri::generate_handler![engine_visible, reset_session, set_close_to_tray, mini_player, update_check, update_install])
         .setup(|app| {
             // Diagnostics from the engine script (errors, self-test results). Never contains tokens.
             let log_dir = app.path().app_log_dir()?;

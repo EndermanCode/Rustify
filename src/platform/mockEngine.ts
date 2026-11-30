@@ -158,7 +158,10 @@ export function createMockEngine(): Engine {
       miniPlayer: async () => {},
       setCloseToTray: async () => {},
       resetSession: async () => {},
-      version: async () => 'Vorschau'
+      version: async () => 'Vorschau',
+      // `?update` pretends a newer version is out.
+      checkUpdate: async () => (params.has('update') ? '9.9.9' : null),
+      installUpdate: () => new Promise((_done, fail) => setTimeout(() => fail(new Error('In der Vorschau gibt es kein Update.')), 1500))
     }
   }
 }

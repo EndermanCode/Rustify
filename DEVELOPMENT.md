@@ -88,5 +88,5 @@ Der Build-Ordner von Rust liegt bewusst außerhalb des Projekts (`src-tauri/.car
   - Titelstarts werden gedrosselt (höchstens einer alle 1,2 s, von mehreren Klicks zählt der letzte), schnelles Weiterschalten ebenso.
   - Nach zwei verweigerten Lizenzen in Folge pausiert die Engine, statt Titel um Titel zu überspringen, und die Oberfläche bietet „Neu anmelden“ an. Das verwirft die Sitzung (Cookies, Speicher, Gerätekennung); eine frische Sitzung hat die Sperre bisher jedes Mal aufgehoben.
   - Spulen und Weiterschalten laufen über die Wege, die Spotifys Seite selbst benutzt (ihre Knöpfe und Medientasten-Handler).
-- Ein Updater fehlt; neue Versionen werden über das Setup installiert.
+- Das Update (`src-tauri/src/update.rs`) lädt das Setup des neuesten GitHub-Releases und startet es still. Das Setup ist nicht signiert und wird nur über HTTPS und seine Größe geprüft.
 - Nur Windows: auf macOS und Linux bringt die System-Webview den nötigen Kopierschutz nicht mit.
