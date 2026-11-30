@@ -2,10 +2,10 @@
 
 import { canvasRequest, clipUrlIn, retarget } from '../core/canvas'
 import { albumFromGql, artistFromGql, hasLiveDevice, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
-import { kindOf, type EngineApi, type PlayRequest, type QueueEntry, type RepeatMode } from '../core/protocol'
+import { kindOf, type EngineApi, type Entity, type PlayRequest, type QueueEntry, type RepeatMode, type TrackList } from '../core/protocol'
 import * as membership from './membership'
 import * as mutations from './mutations'
-import { navigate, nextAnswer, pageFetch, session, songElement } from './net'
+import { forgetStored, navigate, nextAnswer, pageFetch, session, songElement } from './net'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any
@@ -18,43 +18,111 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 const idOf = (uri: string): string => uri.split(':').at(-1) ?? ''
 const routeOf = (uri: string): string => (uri === LIKED ? '/collection/tracks' : '/' + uri.split(':').slice(1).join('/'))
 
+/** How long one request may take before it counts as lost. */
+const REQUEST_TIMEOUT_MS = 10_000
+/** A request that failed for a reason that may pass (network, too many requests, a server error) is tried again after these pauses. */
+const RETRY_AFTER_MS = [400, 1200]
+const PAGE_TIMEOUT_MS = 12_000
+
+/**
+ * Asks Spotify the way the page was seen asking, with other variables. Gives the answer, or undefined
+ * if the page has not shown how yet or the answer is no good.
+ */
+async function byTemplate(op: string, setVariables: (variables: Json) => void): Promise<Json | undefined> {
+  const template = session.templates[op]
+  if (!template || !session.gqlHeaders) return undefined
+  const body = structuredClone(template.body)
+  setVariables((body.variables ??= {}))
+  let renewed = false
+  for (let attempt = 0; attempt <= RETRY_AFTER_MS.length; attempt++) {
+    const pause = RETRY_AFTER_MS[attempt]
+    let res: Response
+    try {
+      res = await pageFetch(template.url, {
+        method: 'POST',
+        headers: { ...session.gqlHeaders, 'content-type': 'application/json;charset=UTF-8' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      })
+    } catch {
+      // The network failed or the time ran out.
+      if (pause === undefined) return undefined
+      await sleep(pause)
+      continue
+    }
+    if (res.ok) return (await res.json().catch(() => null))?.data ?? undefined
+    if (res.status === 401 && !renewed) {
+      // Token expired while the page was idle: any navigation makes the page fetch a fresh one.
+      renewed = true
+      await onPage(async () => {
+        navigate(location.pathname === '/' ? '/search' : '/')
+        await sleep(1500)
+      })
+    } else if ((res.status === 429 || res.status >= 500) && pause !== undefined) {
+      const wanted = Number(res.headers.get('retry-after')) * 1000
+      await sleep(wanted > 0 ? Math.min(wanted, 5000) : pause)
+    } else return undefined
+  }
+  return undefined
+}
+
+// Spotify's page is one page: two requests sending it to two places at once would each lose the
+// other's answer. Whatever needs the page to go somewhere waits its turn.
+let pageTurn: Promise<unknown> = Promise.resolve()
+function onPage<T>(work: () => Promise<T>): Promise<T> {
+  const mine = pageTurn.then(work)
+  pageTurn = mine.catch(() => {})
+  return mine
+}
+
+/** Sends the page to `route`, which makes it run the operation itself, and gives the answer it gets. */
+function viaPage(op: string, route: string, matches?: (variables: Json) => boolean): Promise<Json> {
+  return onPage(async () => {
+    const answer = nextAnswer(op, PAGE_TIMEOUT_MS, matches)
+    // The answer may fail while the page is still being moved; that is dealt with where it is awaited.
+    answer.catch(() => {})
+    // Navigating to the route the page is already on would not trigger a new request.
+    if (location.pathname === route) {
+      navigate('/')
+      await sleep(150)
+    }
+    navigate(route)
+    return answer
+  })
+}
+
+interface GqlOptions {
+  /** Tells the page's request that answers this one from others the page makes; it is shown the variables. */
+  matches?(variables: Json): boolean
+  /**
+   * What to do once the page had to show how the request goes. Its own answer is for its own variables,
+   * a shorter page for one. 'try' asks again with the wanted variables and settles for the page's answer
+   * if that fails; 'must' is for when only the wanted variables will do, as for a later stretch of a list.
+   */
+  again?: 'try' | 'must'
+}
+
 /**
  * Runs one of Spotify's GraphQL operations. If the page has used the operation before, its request is
  * repeated with other variables. Otherwise the page is sent to `route`, which makes it run the operation
- * itself, and that answer is used. Without a route there is no such fallback.
+ * itself.
  */
-async function gql(op: string, route: string | null, setVariables: (variables: Json) => void): Promise<Json> {
-  const template = session.templates[op]
-  if (template && session.gqlHeaders) {
-    const body = structuredClone(template.body)
-    setVariables((body.variables ??= {}))
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await pageFetch(template.url, {
-        method: 'POST',
-        headers: { ...session.gqlHeaders, 'content-type': 'application/json;charset=UTF-8' },
-        body: JSON.stringify(body)
-      })
-      if (res.ok) {
-        const json = await res.json()
-        if (json?.data) return json.data
-        break
-      }
-      if (res.status !== 401) break
-      // Token expired while the page was idle: any navigation makes the page fetch a fresh one.
-      navigate(location.pathname === '/' ? '/search' : '/')
-      await sleep(1500)
-    }
-  }
-  if (route === null) throw new Error('Weitere Titel konnten nicht geladen werden.')
-  const answer = nextAnswer(op, 12_000)
-  // Navigating to the route the page is already on would not trigger a new request.
-  if (location.pathname === route) {
-    navigate('/')
-    await sleep(150)
-  }
-  navigate(route)
-  return answer
+async function gql(op: string, route: string, setVariables: (variables: Json) => void, { matches, again }: GqlOptions = {}): Promise<Json> {
+  const direct = await byTemplate(op, setVariables)
+  if (direct !== undefined) return direct
+  const shown = await viaPage(op, route, matches)
+  if (!again) return shown
+  const wanted = await byTemplate(op, setVariables)
+  if (wanted !== undefined) return wanted
+  if (again === 'must') throw new Error('Spotify hat nicht geantwortet.')
+  return shown
 }
+
+/** Says of a request of the page whether it is about this playlist, album or artist. */
+const about =
+  (uri: string) =>
+  (variables: Json): boolean =>
+    variables?.uri === uri
 
 async function spFetch(url: string, init: RequestInit = {}): Promise<Response> {
   if (!session.spHeaders) throw new Error('Spotify-Sitzung noch nicht bereit')
@@ -217,83 +285,137 @@ async function skip(direction: 'next' | 'previous'): Promise<void> {
   await command({ endpoint: direction === 'next' ? 'skip_next' : 'skip_prev' })
 }
 
-/** Internal uri of the liked songs, learnt from the page when it loads them. */
-let likedUri: string | null = null
+const LIST_PAGE = 100
+const LIBRARY_PAGE = 100
+/** The library is loaded in this many pages at most; nobody's is longer, and a mistake here must not loop for ever. */
+const LIBRARY_PAGES = 15
+
+/** Sets the variables for the stretch of a list or album that starts at `offset`. */
+const stretch =
+  (uri: string, offset: number) =>
+  (variables: Json): void => {
+    variables.uri = uri
+    variables.offset = offset
+    variables.limit = LIST_PAGE
+  }
+
+const LIKED_KEY = 'rustify.liked'
+let liked: string | null = null
+
+/**
+ * Internal address of the liked songs. Only the page knows it; it is learnt when the page loads them,
+ * and kept across starts of the app.
+ */
+function likedUri(): string | null {
+  if (liked) return liked
+  try {
+    liked = localStorage.getItem(LIKED_KEY)
+  } catch {
+    /* then it is learnt again */
+  }
+  return liked
+}
+
+async function likedSongs(): Promise<TrackList> {
+  const address = likedUri()
+  let data = address ? await byTemplate('fetchPlaylist', stretch(address, 0)) : undefined
+  // An address from an earlier login answers with nothing; that counts as not knowing it.
+  if (data !== undefined && !data?.playlistV2?.content) data = undefined
+  if (data === undefined) {
+    data = await viaPage('fetchPlaylist', '/collection/tracks')
+    // What the page just asked for is the liked songs, under the address it knows them by.
+    const internal: unknown = session.templates.fetchPlaylist?.body?.variables?.uri
+    const learnt: unknown = typeof internal === 'string' ? internal : data?.playlistV2?.uri
+    if (typeof learnt === 'string' && learnt !== LIKED) {
+      liked = learnt
+      try {
+        localStorage.setItem(LIKED_KEY, learnt)
+      } catch {
+        /* then it is learnt again after the next start */
+      }
+    }
+  }
+  return { ...playlistFromGql(data, LIKED), uri: LIKED, kind: 'collection', name: 'Lieblingssongs' }
+}
 
 export const api: EngineApi = {
   async search(query) {
     const q = query.trim()
     const route = '/search/' + encodeURIComponent(q)
     const [top, tracks] = await Promise.all([
-      gql('searchTopResultsList', route, (v) => (v.query = q)),
-      // The track tab is a second operation; run it after the first so both can use the same page.
-      (async () => {
-        if (!session.templates.searchTracks) await sleep(900)
-        return gql('searchTracks', route + '/tracks', (v) => {
+      gql('searchTopResultsList', route, (v) => (v.query = q), { matches: (v) => v?.query === q }),
+      gql(
+        'searchTracks',
+        route + '/tracks',
+        (v) => {
           v.searchTerm = q
           v.offset = 0
-        }).catch(() => null)
-      })()
+        },
+        { matches: (v) => v?.searchTerm === q }
+      ).catch(() => null)
     ])
     return searchFromGql(top, tracks)
   },
 
   async library() {
-    return libraryFromGql(
-      await gql('libraryV3', '/collection/playlists', (v) => {
-        v.limit = 100
-        v.offset = 0
-        v.textFilter = ''
-      })
-    )
+    const all: Entity[] = []
+    const seen = new Set<string>()
+    for (let page = 0; page < LIBRARY_PAGES; page++) {
+      let data: Json
+      try {
+        data = await gql(
+          'libraryV3',
+          '/collection/playlists',
+          (v) => {
+            v.limit = LIBRARY_PAGE
+            v.offset = page * LIBRARY_PAGE
+            v.textFilter = ''
+          },
+          { again: page === 0 ? 'try' : 'must' }
+        )
+      } catch (err) {
+        // The start of the library is better than none of it.
+        if (page === 0) throw err
+        break
+      }
+      const before = all.length
+      for (const entity of libraryFromGql(data)) {
+        if (seen.has(entity.uri)) continue
+        seen.add(entity.uri)
+        all.push(entity)
+      }
+      const got: number = data?.me?.libraryV3?.items?.length ?? 0
+      const total: unknown = data?.me?.libraryV3?.totalCount
+      // A page that is not full, or brings nothing new, was the last one.
+      if (got < LIBRARY_PAGE || all.length === before || (typeof total === 'number' && (page + 1) * LIBRARY_PAGE >= total)) break
+    }
+    return all
   },
 
   async playlist(uri) {
-    // Liked songs are a playlist whose internal uri is only known to the page, so that one is always navigated.
-    if (uri === LIKED) {
-      const answer = nextAnswer('fetchPlaylist', 12_000)
-      if (location.pathname === '/collection/tracks') navigate('/')
-      await sleep(150)
-      navigate('/collection/tracks')
-      const list = playlistFromGql(await answer, uri)
-      const internal: unknown = session.templates.fetchPlaylist?.body?.variables?.uri
-      likedUri = typeof internal === 'string' ? internal : list.contextUri !== uri ? list.contextUri : null
-      return { ...list, uri, kind: 'collection', name: 'Lieblingssongs' }
-    }
-    return playlistFromGql(
-      await gql('fetchPlaylist', routeOf(uri), (v) => {
-        v.uri = uri
-        v.offset = 0
-        v.limit = 100
-      }),
-      uri
-    )
+    if (uri === LIKED) return likedSongs()
+    return playlistFromGql(await gql('fetchPlaylist', routeOf(uri), stretch(uri, 0), { matches: about(uri), again: 'try' }), uri)
   },
 
   async album(uri) {
-    return albumFromGql(
-      await gql('getAlbum', routeOf(uri), (v) => {
-        v.uri = uri
-        v.offset = 0
-        v.limit = 100
-      })
-    )
+    return albumFromGql(await gql('getAlbum', routeOf(uri), stretch(uri, 0), { matches: about(uri), again: 'try' }))
   },
 
   async moreTracks(uri, offset) {
-    const page = (v: Json, of: string): void => {
-      v.uri = of
-      v.offset = offset
-      v.limit = 100
+    if (uri.startsWith('spotify:album:')) {
+      const { tracks, covered } = albumFromGql(await gql('getAlbum', routeOf(uri), stretch(uri, offset), { matches: about(uri), again: 'must' }))
+      return { tracks, covered }
     }
-    if (uri.startsWith('spotify:album:')) return albumFromGql(await gql('getAlbum', null, (v) => page(v, uri))).tracks
-    const list = uri === LIKED ? likedUri : uri
-    if (!list) throw new Error('Weitere Titel konnten nicht geladen werden.')
-    return playlistFromGql(await gql('fetchPlaylist', null, (v) => page(v, list)), uri).tracks
+    // The liked songs can only be asked for by their internal address; loading their start teaches it.
+    if (uri === LIKED && !likedUri()) await likedSongs()
+    const address = uri === LIKED ? likedUri() : uri
+    if (!address) throw new Error('Weitere Titel konnten nicht geladen werden.')
+    const { tracks, covered } = playlistFromGql(await gql('fetchPlaylist', routeOf(uri), stretch(address, offset), { matches: uri === LIKED ? undefined : about(uri), again: 'must' }), uri)
+    return { tracks, covered }
   },
 
   async artist(uri) {
-    return artistFromGql(await gql('queryArtistOverview', routeOf(uri), (v) => (v.uri = uri)))
+    return artistFromGql(await gql('queryArtistOverview', routeOf(uri), (v) => (v.uri = uri), { matches: about(uri) }))
   },
 
   async lyrics(trackUri) {
@@ -321,9 +443,9 @@ export const api: EngineApi = {
       // request could be pointed at this track it would return the clip of whatever the page asked for
       // last, so then there is no answer rather than a wrong one.
       let aimed = false
-      const data = await gql('canvas', null, (v) => {
+      const data = await byTemplate('canvas', (v) => {
         aimed = retarget(v, trackUri)
-      }).catch(() => null)
+      })
       if (!data || !aimed) throw err
       url = clipUrlIn(JSON.stringify(data))
     }
@@ -425,20 +547,16 @@ export const api: EngineApi = {
   containing: membership.containing,
 
   async logout() {
+    // The next person to log in must not be shown anything of this one's.
+    liked = null
+    forgetStored([LIKED_KEY])
     location.href = 'https://accounts.spotify.com/logout?continue=' + encodeURIComponent('https://open.spotify.com/')
   }
 }
 
 membership.configure(async (uri, offset) => {
-  const list = playlistFromGql(
-    await gql('fetchPlaylist', routeOf(uri), (v) => {
-      v.uri = uri
-      v.offset = offset
-      v.limit = 100
-    }),
-    uri
-  )
-  // An answer the page fetched for some other playlist in the meantime must not be taken for this one.
+  const list = playlistFromGql(await gql('fetchPlaylist', routeOf(uri), stretch(uri, offset), { matches: about(uri), again: offset > 0 ? 'must' : 'try' }), uri)
+  // An answer for some other playlist must not be taken for this one.
   if (list.uri !== uri) throw new Error('answer for another playlist')
   return { tracks: list.tracks, total: list.total }
 })

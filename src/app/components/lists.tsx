@@ -4,6 +4,8 @@ import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { formatTime, kindOf, type Entity, type Track } from '../../core/protocol'
 import { shareUrl, useNav } from '../nav'
 import { lookUpLiked, setLiked } from '../likes'
+import { cache } from '../cache'
+import { aheadOnHover } from '../data'
 import { usePlayer } from '../player'
 import { useStageSignal } from '../stage/signal'
 import { MoreIcon, NoteIcon, PauseIcon, PlayIcon } from './icons'
@@ -96,8 +98,8 @@ export function useTrackMenu(): (track: Track, play: () => void) => MenuItem[] {
     },
     ...playlists.map((playlist) =>
       held[playlist.uri]
-        ? { label: playlist.name, checked: true, onSelect: () => run((api) => api.playlistRemove(playlist.uri, [{ uri: track.uri }]), `Aus „${playlist.name}“ entfernt`) }
-        : { label: playlist.name, onSelect: () => run((api) => api.playlistAdd(playlist.uri, [track.uri]), `Zu „${playlist.name}“ hinzugefügt`) }
+        ? { label: playlist.name, checked: true, onSelect: () => run((api) => api.playlistRemove(playlist.uri, [{ uri: track.uri }]).then(() => cache.expire(playlist.uri)), `Aus „${playlist.name}“ entfernt`) }
+        : { label: playlist.name, onSelect: () => run((api) => api.playlistAdd(playlist.uri, [track.uri]).then(() => cache.expire(playlist.uri)), `Zu „${playlist.name}“ hinzugefügt`) }
     )
   ]
   return (track, play) => [
@@ -187,7 +189,7 @@ export function Cards({ items }: { items: Entity[] }) {
         const isPlaying = isCurrent && state?.isPlaying === true
         return (
           <li key={item.uri} className={`card${item.kind === 'artist' ? ' is-round' : ''}${isCurrent ? ' is-current' : ''}`} style={stagger(i)}>
-            <button type="button" className="card-main" onClick={() => open(item.uri)}>
+            <button type="button" className="card-main" onClick={() => open(item.uri)} {...aheadOnHover(item.uri)}>
               <span className="card-art">{item.image ? <Art src={item.image} lazy /> : <NoteIcon size={36} />}</span>
               <span className="row-title">{item.name}</span>
               <span className="row-sub">{item.subtitle}</span>
@@ -267,7 +269,8 @@ function Skeleton({ shape }: { shape: 'tracks' | 'cards' | 'page' }) {
   )
 }
 
-export function Loading({ result, shape }: { result: { status: 'loading' } | { status: 'error'; message: string }; shape?: 'tracks' | 'cards' | 'page' }) {
+/** What stands in for a view that is not there yet: its outline while it loads, or what went wrong and a way to try again. */
+export function Loading({ result, shape }: { result: { status: 'loading' } | { status: 'error'; message: string; retry?(): void }; shape?: 'tracks' | 'cards' | 'page' }) {
   return result.status === 'loading' ? (
     shape ? (
       <Skeleton shape={shape} />
@@ -278,7 +281,12 @@ export function Loading({ result, shape }: { result: { status: 'loading' } | { s
     )
   ) : (
     <p className="view-status" role="alert">
-      Das hat nicht geklappt: {result.message}
+      Das hat nicht geklappt: {result.message}{' '}
+      {result.retry && (
+        <button type="button" className="pill-btn" onClick={result.retry}>
+          Nochmal versuchen
+        </button>
+      )}
     </p>
   )
 }

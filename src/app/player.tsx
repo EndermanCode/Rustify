@@ -3,7 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DJ_URI, positionAt, type EngineApi, type EngineStatus, type Entity, type PlayerState, type PlayRequest, type QueueEntry } from '../core/protocol'
 import { engine } from '../platform/engine'
-import { answers, rememberedLibrary, rememberLibrary } from './cache'
+import { rememberedLibrary, rememberLibrary } from './cache'
+import type { Loaded } from './data'
+
+export { useEngineData, type Loaded } from './data'
 
 export type SleepTimer = { kind: 'off' } | { kind: 'at'; at: number } | { kind: 'track' }
 
@@ -133,6 +136,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   // Starts with what the last session saw, so the playlists are there before Spotify has answered.
   const [library, setLibrary] = useState<Loaded<Entity[]>>(() => (rememberedLibrary ? { status: 'ready', data: rememberedLibrary } : { status: 'loading' }))
+  const [libraryAsked, setLibraryAsked] = useState(0)
+  const reloadLibrary = useCallback(() => {
+    setLibrary((old) => (old.status === 'error' ? { status: 'loading' } : old))
+    setLibraryAsked((n) => n + 1)
+  }, [])
   useEffect(() => {
     if (status.loggedIn === null) return
     if (!status.loggedIn) {
@@ -155,7 +163,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         (err: Error) => {
           if (stale) return
           if (attempt < LIBRARY_RETRIES) retry = setTimeout(() => load(attempt + 1), 2000 * (attempt + 1))
-          else setLibrary((old) => (old.status === 'ready' ? old : { status: 'error', message: err.message }))
+          else setLibrary((old) => (old.status === 'ready' ? old : { status: 'error', message: err.message, retry: reloadLibrary }))
         }
       )
     }
@@ -164,7 +172,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       stale = true
       clearTimeout(retry)
     }
-  }, [status.loggedIn])
+  }, [status.loggedIn, libraryAsked, reloadLibrary])
 
   const value = useMemo(
     () => ({ status, state, api: engine.api, run, play, skipTo, pending, toggle, toast, notify, sleep, setSleep, library }),
@@ -188,38 +196,4 @@ export function usePosition(state: PlayerState | null, intervalMs = 250): number
     return () => clearInterval(t)
   }, [state?.isPlaying, intervalMs])
   return state ? positionAt(state, Date.now()) : 0
-}
-
-export type Loaded<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; message: string }
-
-const known = <T,>(key: string | null): Loaded<T> => (key !== null && answers.has(key) ? { status: 'ready', data: answers.get(key) as T } : { status: 'loading' })
-
-/**
- * Loads data from the engine whenever `key` changes; stale answers are dropped. What was loaded before
- * in this session is shown at once and replaced when the fresh answer arrives.
- */
-export function useEngineData<T>(key: string | null, load: (api: EngineApi) => Promise<T>): Loaded<T> {
-  // The answer is kept with the key it belongs to: once the key changes, the old answer no longer
-  // counts, not even for the one render before the new request starts.
-  const [held, setHeld] = useState<{ key: string | null; result: Loaded<T> }>(() => ({ key, result: known(key) }))
-  const result = held.key === key ? held.result : known<T>(key)
-  useEffect(() => {
-    if (key === null) return
-    let stale = false
-    setHeld({ key, result: known(key) })
-    load(engine.api).then(
-      (data) => {
-        answers.set(key, data)
-        if (!stale) setHeld({ key, result: { status: 'ready', data } })
-      },
-      // An answer from earlier is better than an error message in its place.
-      (err: Error) => !stale && !answers.has(key) && setHeld({ key, result: { status: 'error', message: err.message } })
-    )
-    return () => {
-      stale = true
-    }
-    // `load` is recreated on every render; `key` is what identifies the request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-  return result
 }

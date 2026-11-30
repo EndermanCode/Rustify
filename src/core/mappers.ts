@@ -124,6 +124,7 @@ export function playlistFromGql(data: Json, uri: string): TrackList {
     image: pickImage(list.images?.items?.[0]?.sources),
     tracks: items.map((item) => trackFromGql(item?.itemV2?.data, {}, item?.uid)).filter(notNull),
     total: list.content?.totalCount ?? items.length,
+    covered: items.length,
     editable: canEdit(list)
   }
 }
@@ -141,7 +142,8 @@ export function albumFromGql(data: Json): TrackList {
     subtitle: [artistNames(album.artists), year].filter(Boolean).join(' · '),
     image: cover,
     tracks: items.map((item) => trackFromGql(item?.track, { cover, album: album.name, albumUri: album.uri }, item?.uid)).filter(notNull),
-    total: album.tracksV2?.totalCount ?? items.length
+    total: album.tracksV2?.totalCount ?? items.length,
+    covered: items.length
   }
 }
 

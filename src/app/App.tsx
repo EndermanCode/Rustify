@@ -5,6 +5,7 @@ import { Background } from './components/Background'
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon, LibraryIcon, MiniPlayerIcon, NoteIcon, SearchIcon, WarningIcon } from './components/icons'
 import { Thumb } from './components/lists'
 import { MenuProvider } from './components/Menu'
+import { aheadOnHover } from './data'
 import { Settings } from './components/Settings'
 import { TitleBar } from './components/TitleBar'
 import { TransportBar } from './components/TransportBar'
@@ -86,7 +87,7 @@ function Sidebar({ nav, onNowPlaying, hasTrack }: { nav: Nav; onNowPlaying(): vo
         {library.status === 'ready' &&
           library.data.map((item) => (
             <li key={item.uri}>
-              <button type="button" className={`sidebar-row${'uri' in route && route.uri === item.uri ? ' is-current' : ''}`} onClick={() => nav.open(item.uri)}>
+              <button type="button" className={`sidebar-row${'uri' in route && route.uri === item.uri ? ' is-current' : ''}`} onClick={() => nav.open(item.uri)} {...aheadOnHover(item.uri)}>
                 <Thumb src={item.image} round={item.kind === 'artist'} size={36} />
                 <span className="row-text">
                   <span className="row-title">{item.name}</span>
@@ -95,7 +96,16 @@ function Sidebar({ nav, onNowPlaying, hasTrack }: { nav: Nav; onNowPlaying(): vo
               </button>
             </li>
           ))}
-        {library.status === 'error' && <li className="sidebar-note">Die Sammlung konnte nicht geladen werden.</li>}
+        {library.status === 'error' && (
+          <li className="sidebar-note">
+            Die Sammlung konnte nicht geladen werden.
+            {library.retry && (
+              <button type="button" className="pill-btn" onClick={library.retry}>
+                Nochmal versuchen
+              </button>
+            )}
+          </li>
+        )}
       </ul>
     </nav>
   )
@@ -189,7 +199,8 @@ function Shell() {
   // The track's looping video clip, where it has one. Someone who asked for less motion keeps the still
   // cover, and a clip that will not play is given up on.
   const wantsClip = settings.showClip && loggedIn && !mini && !REDUCED_MOTION.matches
-  const clipAnswer = useEngineData(wantsClip && track && !state?.djSpeaking ? `clip:${track.uri}` : null, (api) => api.clip(track!.uri))
+  // A track without a clip answers with a failure as often as not; that is not worth asking again.
+  const clipAnswer = useEngineData(wantsClip && track && !state?.djSpeaking ? `clip:${track.uri}` : null, (api) => api.clip(track!.uri), false)
   const [brokenClip, setBrokenClip] = useState<string | null>(null)
   const clipUrl = wantsClip && track && !state?.djSpeaking && clipAnswer.status === 'ready' ? clipAnswer.data : null
   const clip = clipUrl !== brokenClip ? clipUrl : null

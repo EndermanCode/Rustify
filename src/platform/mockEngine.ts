@@ -59,6 +59,10 @@ const library: Entity[] = [
   ...(new URLSearchParams(location.search).has('many') ? Array.from({ length: 40 }, (_, i) => entity('playlist', 10 + i, `Mix ${i + 1}`, 'Du')) : [])
 ]
 
+const LIST_TOTAL = 40
+/** How many entries of a list one stretch stands for; it shows ten tracks of them. */
+const STRETCH = 12
+
 const list = (uri: string, kind: TrackList['kind'], name: string, subtitle: string): TrackList => ({
   uri,
   contextUri: uri,
@@ -67,7 +71,9 @@ const list = (uri: string, kind: TrackList['kind'], name: string, subtitle: stri
   subtitle,
   image: cover(1),
   tracks,
-  total: 40
+  total: LIST_TOTAL,
+  // Two entries of every stretch are ones that cannot be shown, as podcast episodes in a playlist are.
+  covered: STRETCH
 })
 
 const LINES = ['Streetlights hum a quiet tune', 'I count the shadows on the wall', 'Every window holds a different moon', '', 'And we keep driving through it all', 'Midnight boulevard, take me home', 'Where the neon never sleeps alone', 'Hold the wheel and let it go', 'Somewhere past the radio', 'Midnight boulevard']
@@ -105,7 +111,12 @@ export function createMockEngine(): Engine {
   const likes = new Set([tracks[1].uri])
   /** Tracks per playlist. */
   const held: Record<string, Set<string>> = { 'spotify:playlist:mock1': new Set([tracks[0].uri]) }
-  const later = <T>(value: T): Promise<T> => new Promise((r) => setTimeout(() => r(value), 150))
+  // `?slow=2000` makes every answer take that long, `?flaky` makes every other question fail and
+  // `?offline` all of them.
+  const delay = Number(params.get('slow')) || 150
+  let asked = 0
+  const fails = (): boolean => params.has('offline') || (params.has('flaky') && asked++ % 2 === 0)
+  const later = <T>(value: T): Promise<T> => new Promise((done, fail) => setTimeout(() => (fails() ? fail(new Error('Spotify hat nicht geantwortet.')) : done(value)), delay))
 
   const api: EngineApi = {
     search: () => later({ tracks: tracks.slice(0, 6), artists: [0, 1, 2, 3, 4].map((i) => entity('artist', i, TITLES[i][1], 'Künstler')), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, TITLES[i][1])), playlists: library.filter((e) => e.kind === 'playlist') }),
@@ -115,7 +126,12 @@ export function createMockEngine(): Engine {
         ? later({ ...list(uri, 'playlist', 'DJ', 'Spotify'), tracks: [], total: 0, editable: false })
         : later(list(uri, uri.includes('collection') ? 'collection' : 'playlist', uri.includes('collection') ? 'Lieblingssongs' : 'Late Night Drive', 'Du')),
     album: (uri) => later(list(uri, 'album', 'Album 1', 'Nova Lane · 2025')),
-    moreTracks: (_uri, offset) => later(offset < 30 ? tracks.map((t, i) => ({ ...t, uid: `more${offset + i}` })) : []),
+    moreTracks: (_uri, offset) => {
+      const covered = Math.max(0, Math.min(STRETCH, LIST_TOTAL - offset))
+      // Named after where they are in the list, so that a track shown twice or left out is plain to see.
+      const shown = tracks.slice(0, Math.max(0, covered - 2)).map((t, i) => ({ ...t, name: `${t.name} (${offset + i + 1})`, uid: `entry${offset + i}` }))
+      return later({ tracks: shown, covered })
+    },
     artist: (uri) => later<ArtistPage>({ uri, name: 'Nova Lane', image: cover(4), topTracks: tracks.slice(0, 5), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, String(2022 + i))) }),
     // `?clip=<address>` gives every track that clip, for looking at the video layout.
     clip: () => later(params.get('clip')),

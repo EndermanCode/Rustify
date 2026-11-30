@@ -3,6 +3,9 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import { engine } from '../platform/engine'
+import { cache } from './cache'
+
+const LIKED_SONGS = 'spotify:collection:tracks'
 
 const known = new Map<string, boolean>()
 const listeners = new Set<() => void>()
@@ -47,6 +50,8 @@ export async function setLiked(uri: string, liked: boolean): Promise<void> {
   set(uri, liked)
   try {
     await (liked ? engine.api.likedAdd([uri]) : engine.api.likedRemove([uri]))
+    // The list of liked songs as it was shown is no longer right.
+    cache.expire(LIKED_SONGS)
   } catch (err) {
     if (before === undefined) {
       known.delete(uri)

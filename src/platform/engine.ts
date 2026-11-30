@@ -57,9 +57,20 @@ function createTauriEngine(): Engine {
   let isUp = false
   let markUp = (): void => {}
   const up = new Promise<void>((resolve) => (markUp = resolve))
-  void listen(EVENTS.status, () => {
+  let boot: string | undefined
+  void listen<EngineStatus>(EVENTS.status, ({ payload }) => {
     isUp = true
     markUp()
+    // Spotify's page was loaded anew, as after a fresh login: what it was asked before is lost with the
+    // old page. Saying so at once lets the askers ask again, instead of waiting out the time limit.
+    if (boot !== undefined && payload?.boot !== undefined && payload.boot !== boot) {
+      for (const [id, waiting] of pending) {
+        pending.delete(id)
+        clearTimeout(waiting.timer)
+        waiting.reject(new Error('Spotify wurde neu geladen.'))
+      }
+    }
+    boot = payload?.boot ?? boot
   }).then(() => emit(EVENTS.hello))
 
   const call = (method: EngineMethod, args: unknown[]): Promise<unknown> =>

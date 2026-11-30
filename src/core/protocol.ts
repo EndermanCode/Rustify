@@ -62,6 +62,11 @@ export interface EngineStatus {
    * seconds. The engine pauses instead of letting that run; a fresh login lifts the block.
    */
   blocked: boolean
+  /**
+   * Different every time the engine script starts. A change means the engine was restarted, and with
+   * it everything it was asked and had not answered yet is lost.
+   */
+  boot?: string
 }
 
 export type EntityKind = 'track' | 'artist' | 'album' | 'playlist' | 'collection'
@@ -93,9 +98,22 @@ export interface TrackList {
   subtitle: string
   image: string | null
   tracks: Track[]
+  /** How many entries the list has at Spotify, including ones that cannot be shown here. */
   total: number
+  /**
+   * How many of those entries `tracks` stands for. More than there are tracks if some could not be
+   * shown (podcast episodes, local files); it is where loading more has to carry on from.
+   */
+  covered: number
   /** Whether the user may add and remove tracks. Undefined when Spotify did not say. */
   editable?: boolean
+}
+
+/** A further stretch of a list. */
+export interface TrackPage {
+  tracks: Track[]
+  /** How many entries of the list this stretch stands for; see `TrackList.covered`. */
+  covered: number
 }
 
 export interface ArtistPage {
@@ -131,8 +149,8 @@ export interface EngineApi {
   library(): Promise<Entity[]>
   playlist(uri: string): Promise<TrackList>
   album(uri: string): Promise<TrackList>
-  /** Further tracks of a playlist or album, starting at `offset`. */
-  moreTracks(uri: string, offset: number): Promise<Track[]>
+  /** Further tracks of a playlist or album, starting at entry `offset` of the list as Spotify counts it. */
+  moreTracks(uri: string, offset: number): Promise<TrackPage>
   artist(uri: string): Promise<ArtistPage>
   lyrics(trackUri: string): Promise<Lyrics | null>
   /** Address of the track's short looping video clip, or null if it has none. */

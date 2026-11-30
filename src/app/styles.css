@@ -543,6 +543,15 @@ img {
   color: var(--text-3);
 }
 
+.sidebar-note .pill-btn {
+  display: flex;
+  margin-top: 8px;
+}
+
+.view-status .pill-btn {
+  margin-left: 6px;
+}
+
 .content {
   min-height: 0;
   overflow-y: auto;

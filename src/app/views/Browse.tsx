@@ -1,9 +1,11 @@
 // The browsing views: search, library, track lists (playlist / album / liked songs) and artist pages.
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { hasMore, withoutEntry, withPage } from '../../core/paging'
 import { DJ_URI, type Track, type TrackList } from '../../core/protocol'
 import { engine } from '../../platform/engine'
 import { NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
+import { cache } from '../cache'
 import { Art, Cards, Empty, Loading, TrackRows } from '../components/lists'
 import { useEngineData, usePlayer } from '../player'
 
@@ -117,23 +119,34 @@ function Header({ image, round, kicker, title, subtitle, onPlay, pending, playin
 
 const KICKER: Record<TrackList['kind'], string> = { album: 'Album', playlist: 'Playlist', collection: 'Playlist', artist: 'Künstler', track: 'Titel' }
 
-/** Loads the rest of a long list page by page, as the end of the list scrolls into view. */
-function useMoreTracks(list: TrackList | null): { extra: Track[]; state: 'idle' | 'loading' | 'done' | 'error'; sentinel: RefObject<HTMLDivElement | null>; retry(): void } {
-  const [extra, setExtra] = useState<Track[]>([])
-  const [state, setState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
+/** After a stretch failed to load, it is asked for once more by itself before the user is. */
+const MORE_RETRY_MS = 1500
+
+/**
+ * Loads the rest of a long list stretch by stretch, shortly before its end scrolls into view. What
+ * arrives goes to where the list is kept, so it is still there when the list is opened again.
+ */
+function useMoreTracks(list: TrackList | null): { state: 'idle' | 'loading' | 'done' | 'error'; sentinel: RefObject<HTMLDivElement | null>; retry(): void } {
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
   const sentinel = useRef<HTMLDivElement>(null)
-  const loaded = (list?.tracks.length ?? 0) + extra.length
-  const more = list !== null && loaded < list.total && state !== 'done'
+  const failed = useRef(0)
+  const more = list !== null && hasMore(list)
 
   const load = (): void => {
     if (!list || state === 'loading') return
+    const { uri, covered } = list
     setState('loading')
-    engine.api.moreTracks(list.uri, loaded).then(
-      (tracks) => {
-        setExtra((old) => [...old, ...tracks])
-        setState(tracks.length === 0 ? 'done' : 'idle')
+    engine.api.moreTracks(uri, covered).then(
+      (page) => {
+        failed.current = 0
+        // Only if the list is still where it was when this stretch was asked for.
+        cache.update<TrackList>(uri, (now) => (now.covered === covered ? withPage(now, page) : now))
+        setState('idle')
       },
-      () => setState('error')
+      () => {
+        if (failed.current++ === 0) setTimeout(() => setState('idle'), MORE_RETRY_MS)
+        else setState('error')
+      }
     )
   }
   const loadRef = useRef(load)
@@ -142,35 +155,40 @@ function useMoreTracks(list: TrackList | null): { extra: Track[]; state: 'idle' 
   useEffect(() => {
     const el = sentinel.current
     if (!el || !more || state !== 'idle') return
-    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadRef.current(), { rootMargin: '600px' })
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadRef.current(), { rootMargin: '1500px' })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [more, state, loaded])
+  }, [more, state, list?.covered])
 
-  return { extra, state: more ? state : 'done', sentinel, retry: load }
+  return {
+    state: more ? state : 'done',
+    sentinel,
+    retry() {
+      failed.current = 0
+      load()
+    }
+  }
 }
 
 export function ListView({ uri }: { uri: string }) {
   const { play, pending, api, notify, state, toggle, library } = usePlayer()
-  // Entries removed here disappear at once; Spotify's own list no longer has them either.
-  const [removed, setRemoved] = useState<ReadonlySet<Track>>(new Set())
   const isAlbum = uri.startsWith('spotify:album:')
+  const isDj = uri === DJ_URI
   const result = useEngineData(uri, (api) => (isAlbum ? api.album(uri) : api.playlist(uri)))
-  // A list Spotify will not describe, the DJ for one, can still be started: what the library knows
-  // about it is enough for that.
-  const known = !isAlbum && result.status === 'error' && library.status === 'ready' ? library.data.find((item) => item.uri === uri) : undefined
+  // The DJ is a list Spotify will not describe, and can be started all the same: what the library
+  // knows about it is enough for that.
+  const dj = isDj && result.status === 'error' && library.status === 'ready' ? library.data.find((item) => item.uri === uri) : undefined
   const list: TrackList | null =
     result.status === 'ready'
       ? result.data
-      : known || (result.status === 'error' && uri === DJ_URI)
-        ? { uri, contextUri: uri, kind: 'playlist', name: known?.name || 'DJ', subtitle: known?.subtitle ?? '', image: known?.image ?? null, tracks: [], total: 0, editable: false }
+      : isDj && result.status === 'error'
+        ? { uri, contextUri: uri, kind: 'playlist', name: dj?.name || 'DJ', subtitle: dj?.subtitle ?? '', image: dj?.image ?? null, tracks: [], total: 0, covered: 0, editable: false }
         : null
   const more = useMoreTracks(list)
   if (!list) return <div className="view">{result.status !== 'ready' && <Loading result={result} shape="page" />}</div>
-  const tracks = [...list.tracks, ...more.extra].filter((track) => !removed.has(track))
+  const tracks = list.tracks
   const liked = list.kind === 'collection'
   const isCurrent = state?.contextUri === list.contextUri
-  const isDj = list.contextUri === DJ_URI
   // Spotify's own lists that arrive without titles are put together only once they play.
   const live = isDj || (list.kind === 'playlist' && list.editable === false && list.total === 0)
   const canRemove = liked || (list.kind === 'playlist' && list.editable !== false)
@@ -178,7 +196,8 @@ export function ListView({ uri }: { uri: string }) {
     const done = liked ? api.likedRemove([track.uri]) : api.playlistRemove(list.contextUri, [{ uri: track.uri, uid: track.uid }])
     done.then(
       () => {
-        setRemoved((old) => new Set(old).add(track))
+        // The entry disappears at once; Spotify's own list no longer has it either.
+        cache.update<TrackList>(uri, (now) => withoutEntry(now, track))
         notify(liked ? 'Aus Lieblingssongs entfernt' : `Aus „${list.name}“ entfernt`)
       },
       (err: Error) => notify(err.message)
@@ -191,7 +210,7 @@ export function ListView({ uri }: { uri: string }) {
         image={list.image}
         kicker={isDj ? 'DJ' : KICKER[list.kind]}
         title={list.name}
-        subtitle={[list.subtitle, live ? '' : `${Math.max(0, list.total - removed.size)} Titel`].filter(Boolean).join(' · ')}
+        subtitle={[list.subtitle, live ? '' : `${list.total} Titel`].filter(Boolean).join(' · ')}
         pending={pending === list.contextUri}
         playing={isCurrent && state?.isPlaying}
         // The list that is already running is paused and resumed here, not started over.

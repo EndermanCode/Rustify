@@ -42,6 +42,17 @@ Der Ton ist kopiergeschützt und lässt sich im Engine-Fenster nicht abgreifen, 
 
 Kommt kein Ton an (anderes Gerät, kein Ausgabegerät, Fehler beim Mithören), läuft eine ruhige Show ohne Musik; die Wiedergabe hängt nie davon ab.
 
+### Laden von Listen
+
+Die Engine fragt Spotify so, wie sie es der Seite abgeschaut hat: Sie merkt sich deren letzte Anfrage je Art („Vorlage“) und wiederholt sie mit anderen Angaben. Kennt sie für eine Art noch keine Vorlage, schickt sie die Seite an die passende Adresse und nimmt deren eigene Antwort – das dauert Sekunden. Damit das selten nötig ist:
+
+- Vorlagen überleben den Neustart (im Speicher der Engine-Seite, ohne Zugangsdaten). Eine veraltete scheitert, dann zeigt die Seite sie wie bisher neu.
+- Eine Abfrage hat ein Zeitlimit und wird bei Netzwerkfehlern, 429 und 5xx bis zu zweimal wiederholt, bevor der Umweg über die Seite kommt.
+- Den Umweg nimmt immer nur eine Abfrage zur Zeit, und sie nimmt nur die Antwort an, die zu ihrer Adresse passt.
+- Die Oberfläche behält Antworten (`src/app/cache.ts`, `src/app/data.ts`): Was jünger als eine Minute ist, wird ohne neue Abfrage gezeigt, Älteres sofort gezeigt und nebenbei aufgefrischt. Die zuletzt geöffneten Listen bleiben über einen Neustart erhalten. Bleibt der Zeiger auf einer Playlist stehen, wird sie vorgeladen.
+- Scheitert eine Abfrage, versucht die Oberfläche es zweimal still erneut; danach zeigt sie den Fehler mit „Nochmal versuchen“.
+- Lange Listen kommen in Abschnitten. Gezählt wird in Spotifys Einträgen, nicht in gezeigten Titeln (`src/core/paging.ts`): Folgen und lokale Dateien werden nicht gezeigt, zählen dort aber mit.
+
 Das ist **inoffiziell**: von Spotifys Bedingungen nicht gedeckt und kann nach Änderungen bei Spotify brechen. Gedacht für den Eigengebrauch.
 
 ## Voraussetzungen
@@ -69,7 +80,7 @@ npm run dev
 | `npm test` | Unit-Tests (Vitest) |
 | `cargo test -p rustify-loopback` | Tests der Filterbank, in `src-tauri`; läuft auf jedem System |
 
-Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings`, `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?nojump` (Sprünge in der Warteschlange scheitern).
+Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings`, `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?nojump` (Sprünge in der Warteschlange scheitern), `?slow=2000` (jede Antwort braucht so lange), `?flaky` (jede zweite Abfrage scheitert), `?offline` (alle scheitern).
 
 Im Browser kommt der Ton für die Lichtshow aus einem ausgedachten Lied, das abwechselnd ruhig und laut ist. `?energy=calm` und `?energy=loud` halten es in einem der beiden Zustände, `?energy=wall` spielt harten Techno mit 200 BPM, `?noaudio` liefert gar kein Signal.
 
@@ -91,7 +102,7 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src/core` | Reine Logik mit Tests: Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Farben aus dem Cover, Deutung des Tons (`stage.ts`), Lichtpult (`rig.ts`) |
+| `src/core` | Reine Logik mit Tests: Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Farben aus dem Cover, Deutung des Tons (`stage.ts`, `tempo.ts`), Lichtpult (`rig.ts`), Zählung beim Nachladen (`paging.ts`), Aufbewahren von Antworten (`keep.ts`) |
 | `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
 | `src/platform` | Verbindung der Oberfläche zur Engine und zum Mithören, plus Beispiel-Engine und Beispiel-Ton für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles |
