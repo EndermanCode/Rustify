@@ -85,7 +85,7 @@ export function createMockEngine(): Engine {
     activeHere: !params.has('elsewhere'),
     activeDevice: params.has('elsewhere') ? 'Handy' : 'Web Player',
     devices: [
-      { id: 'here', name: 'Spotify Reskin', kind: 'computer', active: !params.has('elsewhere'), here: true },
+      { id: 'here', name: 'Rustify', kind: 'computer', active: !params.has('elsewhere'), here: true },
       { id: 'phone', name: 'Handy', kind: 'phone', active: params.has('elsewhere'), here: false },
       { id: 'speaker', name: 'Wohnzimmer', kind: 'speaker', active: false, here: false }
     ]
@@ -158,7 +158,10 @@ export function createMockEngine(): Engine {
       miniPlayer: async () => {},
       setCloseToTray: async () => {},
       resetSession: async () => {},
-      version: async () => 'Vorschau'
+      version: async () => 'Vorschau',
+      // `?update` pretends a newer version is out.
+      checkUpdate: async () => (params.has('update') ? '9.9.9' : null),
+      installUpdate: () => new Promise((_done, fail) => setTimeout(() => fail(new Error('In der Vorschau gibt es kein Update.')), 1500))
     }
   }
 }

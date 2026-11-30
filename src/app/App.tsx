@@ -128,8 +128,47 @@ const PREVIEW = new URLSearchParams(location.search)
 /** Someone who asked for less motion keeps the still cover. */
 const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)')
 
+const UPDATE_FIRST_CHECK_MS = 8000
+const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000
+
+/** Looks for a newer version of the app shortly after the start and then a few times a day. */
+function useUpdate(): { version: string | null; installing: boolean; install(): void; later(): void } {
+  const { notify } = usePlayer()
+  const [version, setVersion] = useState<string | null>(null)
+  const [installing, setInstalling] = useState(false)
+  // "Later" holds until the app is started the next time.
+  const [dismissed, setDismissed] = useState(false)
+
+  useEffect(() => {
+    // Not being able to look is nothing the user needs to hear about.
+    const check = (): void => void engine.shell.checkUpdate().then(setVersion, () => {})
+    const first = setTimeout(check, UPDATE_FIRST_CHECK_MS)
+    const again = setInterval(check, UPDATE_CHECK_EVERY_MS)
+    return () => {
+      clearTimeout(first)
+      clearInterval(again)
+    }
+  }, [])
+
+  return {
+    version: dismissed ? null : version,
+    installing,
+    install() {
+      if (!version || installing) return
+      setInstalling(true)
+      // On success the app quits, so only a failure ever comes back.
+      engine.shell.installUpdate(version).catch(() => {
+        setInstalling(false)
+        notify('Das Update konnte nicht installiert werden. Versuche es später noch einmal.')
+      })
+    },
+    later: () => setDismissed(true)
+  }
+}
+
 function Shell() {
   const { status, state, run, toggle, toast } = usePlayer()
+  const update = useUpdate()
   const settings = useSettings()
   const position = usePosition(state)
   const history = useHistory(PREVIEW.get('open'))
@@ -341,6 +380,26 @@ function Shell() {
             <button type="button" className="primary" onClick={() => void freshLogin()}>
               Neu anmelden
             </button>
+          </div>
+        )}
+        {update.version && (
+          <div className="alert is-update material-thick" role="status">
+            <div>
+              <strong>Rustify {update.version} ist da</strong>
+              <p>{update.installing ? 'Das Update wird geladen. Die App startet gleich neu …' : 'Jetzt aktualisieren? Die App installiert das Update selbst und startet danach neu.'}</p>
+            </div>
+            {update.installing ? (
+              <span className="spinner" />
+            ) : (
+              <>
+                <button type="button" className="pill-btn" onClick={update.later}>
+                  Später
+                </button>
+                <button type="button" className="primary" onClick={update.install}>
+                  Aktualisieren
+                </button>
+              </>
+            )}
           </div>
         )}
         {state && track && <TransportBar state={state} position={position} onExpand={() => setNowPlaying((v) => !v)} />}

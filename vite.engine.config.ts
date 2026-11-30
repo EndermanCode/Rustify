@@ -7,6 +7,6 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'es2022',
     minify: false,
-    lib: { entry: 'src/engine/index.ts', formats: ['iife'], name: 'ReskinEngine', fileName: () => 'engine.js' }
+    lib: { entry: 'src/engine/index.ts', formats: ['iife'], name: 'RustifyEngine', fileName: () => 'engine.js' }
   }
 })

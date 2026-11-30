@@ -15,18 +15,18 @@ interface TauriEvents {
 declare global {
   interface Window {
     __TAURI__?: { event: TauriEvents }
-    __reskinEngine?: boolean
+    __rustifyEngine?: boolean
   }
 }
 
-const FLAGS = '__RESKIN_FLAGS__'
+const FLAGS = '__RUSTIFY_FLAGS__'
 /** How many upcoming tracks get their details loaded; the UI shows about this many. */
 const DETAILED_QUEUE = 14
 
 function start(): void {
   // Only the top document of Spotify's own pages; never iframes, never twice.
-  if (window.top !== window || window.__reskinEngine) return
-  window.__reskinEngine = true
+  if (window.top !== window || window.__rustifyEngine) return
+  window.__rustifyEngine = true
 
   const onPlayer = location.hostname === 'open.spotify.com'
   if (onPlayer) installHooks()
@@ -142,7 +142,7 @@ function start(): void {
     if (FLAGS.includes('probe') && onPlayer) setTimeout(() => void probe(), 15_000)
   }, 100)
 
-  // Diagnostics, started with RESKIN_PROBE=1: what the shared state and the page look like right now.
+  // Diagnostics, started with RUSTIFY_PROBE=1: what the shared state and the page look like right now.
   // Only names of fields and status codes are logged, nothing personal and no tokens.
   async function probe(): Promise<void> {
     const ps = session.cluster?.player_state

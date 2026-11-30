@@ -1,4 +1,4 @@
-# Spotify Reskin
+# Rustify
 
 Ein eigener Desktop-Player für Spotify im Glas-Look – mit großer Now-Playing-Ansicht, synchronen Lyrics, Uhr und Mini-Player.
 
@@ -28,12 +28,12 @@ macOS und Linux werden nicht unterstützt.
 
 ## Installation
 
-1. Lade unter [Releases](https://github.com/EndermanCode/Rustify/releases/latest) die Datei `Spotify Reskin_<Version>_x64-setup.exe` herunter.
+1. Lade unter [Releases](https://github.com/EndermanCode/Rustify/releases/latest) die Datei `Rustify_<Version>_x64-setup.exe` herunter.
 2. Starte das Setup. Es installiert nur für dein Benutzerkonto und braucht keine Administratorrechte.
 3. Das Setup ist nicht signiert, deshalb warnt Windows SmartScreen beim ersten Start. Mit **Weitere Informationen → Trotzdem ausführen** geht es weiter.
-4. Öffne „Spotify Reskin“ über das Startmenü und melde dich mit deinem Spotify-Konto an.
+4. Öffne „Rustify“ über das Startmenü und melde dich mit deinem Spotify-Konto an.
 
-**Aktualisieren:** Die App aktualisiert sich nicht selbst. Lade für eine neue Version das aktuelle Setup herunter und führe es aus.
+**Aktualisieren:** Die App sucht selbst nach neuen Versionen und fragt dich, ob sie aktualisieren soll. Sagst du ja, installiert sie das Update im Hintergrund und startet neu.
 
 **Deinstallieren:** über *Einstellungen → Apps* in Windows.
 
@@ -62,7 +62,7 @@ macOS und Linux werden nicht unterstützt.
 
 ## Datenschutz
 
-Die App spricht ausschließlich mit Spotify. Deine Anmeldung bleibt auf deinem Rechner; es werden keine Daten an Dritte gesendet.
+Die App spricht mit Spotify und fragt außerdem bei GitHub nach, ob es eine neue Version gibt – dabei wird nichts über dich oder dein Konto übertragen. Deine Anmeldung bleibt auf deinem Rechner.
 
 ## Für Entwickler
 

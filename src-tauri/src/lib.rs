@@ -1,6 +1,8 @@
 //! Shell of the app: our own UI window plus a hidden window running Spotify's web player ("engine").
 //! The engine does login, DRM and audio; a script injected into it talks to the UI through events.
 
+mod update;
+
 use std::{
     fs::OpenOptions,
     io::Write,
@@ -101,6 +103,33 @@ async fn mini_player(window: WebviewWindow, shell: State<'_, Shell>, on: bool) -
     Ok(())
 }
 
+/// Only the app's own window may ask for updates, not the page running in the engine window.
+fn own_window(window: &WebviewWindow) -> Result<(), String> {
+    if window.label() == "main" { Ok(()) } else { Err("not allowed".into()) }
+}
+
+/// The version of a newer release on GitHub, if there is one. Builds for development never update.
+#[tauri::command]
+async fn update_check(app: AppHandle, window: WebviewWindow) -> Result<Option<String>, String> {
+    own_window(&window)?;
+    if cfg!(debug_assertions) {
+        return Ok(None);
+    }
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || update::newer_than(&current)).await.map_err(|err| err.to_string())?
+}
+
+/// Downloads the setup of that version, starts it silently and quits; the setup starts the new version.
+#[tauri::command]
+async fn update_install(app: AppHandle, window: WebviewWindow, version: String) -> Result<(), String> {
+    own_window(&window)?;
+    let current = app.package_info().version.to_string();
+    let setup = tauri::async_runtime::spawn_blocking(move || update::download(&version, &current)).await.map_err(|err| err.to_string())??;
+    update::run_setup(&setup)?;
+    app.exit(0);
+    Ok(())
+}
+
 fn append(path: &PathBuf, line: &str) {
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "{line}");
@@ -134,7 +163,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Spotify Reskin")
+        .tooltip("Rustify")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -159,7 +188,7 @@ pub fn run() {
         // Two instances would mean two web players fighting over the same Spotify session.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .manage(Shell::default())
-        .invoke_handler(tauri::generate_handler![engine_visible, reset_session, set_close_to_tray, mini_player])
+        .invoke_handler(tauri::generate_handler![engine_visible, reset_session, set_close_to_tray, mini_player, update_check, update_install])
         .setup(|app| {
             // Diagnostics from the engine script (errors, self-test results). Never contains tokens.
             let log_dir = app.path().app_log_dir()?;
@@ -169,7 +198,7 @@ pub fn run() {
             app.listen_any("engine:log", move |event| append(&log_path, event.payload()));
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Spotify Reskin")
+                .title("Rustify")
                 .inner_size(1360.0, 840.0)
                 .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
                 .center()
@@ -179,16 +208,16 @@ pub fn run() {
                 .additional_browser_args(BROWSER_ARGS)
                 .build()?;
 
-            // RESKIN_SELFTEST=1 makes the engine run its scripted command check after start-up.
-            // RESKIN_PROBE=1 makes it log once what the playback state looks like, for diagnosis.
-            let flags = if std::env::var("RESKIN_SELFTEST").is_ok() {
+            // RUSTIFY_SELFTEST=1 makes the engine run its scripted command check after start-up.
+            // RUSTIFY_PROBE=1 makes it log once what the playback state looks like, for diagnosis.
+            let flags = if std::env::var("RUSTIFY_SELFTEST").is_ok() {
                 "selftest"
-            } else if std::env::var("RESKIN_PROBE").is_ok() {
+            } else if std::env::var("RUSTIFY_PROBE").is_ok() {
                 "probe"
             } else {
                 ""
             };
-            let script = include_str!("../../dist-engine/engine.js").replace("__RESKIN_FLAGS__", flags);
+            let script = include_str!("../../dist-engine/engine.js").replace("__RUSTIFY_FLAGS__", flags);
 
             WebviewWindowBuilder::new(app, "engine", WebviewUrl::External(ENGINE_URL.parse().expect("valid url")))
                 .title("Bei Spotify anmelden")

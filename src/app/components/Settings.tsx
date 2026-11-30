@@ -319,7 +319,7 @@ export function Settings({ closing, onClose }: { closing?: boolean; onClose(): v
             </dl>
           </Group>
 
-          {version && <p className="modal-foot">Spotify Reskin {version} · inoffiziell, nicht von Spotify</p>}
+          {version && <p className="modal-foot">Rustify {version} · inoffiziell, nicht von Spotify</p>}
         </div>
       </div>
     </div>

@@ -2028,6 +2028,11 @@ img {
   animation: rise-in 0.4s var(--ease-spring) both;
 }
 
+.alert.is-update {
+  border-color: var(--hairline);
+  color: var(--text);
+}
+
 .alert div {
   flex: 1;
   min-width: 0;

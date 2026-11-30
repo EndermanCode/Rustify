@@ -1,4 +1,4 @@
-// Diagnostic run against the live web player, started with RESKIN_SELFTEST=1. Results go to engine.log.
+// Diagnostic run against the live web player, started with RUSTIFY_SELFTEST=1. Results go to engine.log.
 // Checks whether "play from this track" lands on the right track when commands are paced slowly,
 // and counts DRM licence answers to tell wrong commands apart from Spotify skipping on its own.
 

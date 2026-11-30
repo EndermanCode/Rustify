@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Spotify Reskin",
+  "productName": "Rustify",
   "version": "0.2.2",
   "identifier": "local.spotifyreskin.app",
   "build": {
