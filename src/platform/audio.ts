@@ -22,11 +22,24 @@ const BEAT_MS = 484
 const CALM_MS = 12_000
 const LOUD_MS = 20_000
 
+const WALL_BEAT_MS = 300
+
+/**
+ * Hard techno at 200 BPM, as its readings come out of the filters: the bass never lets up and even dips
+ * on the kick, which shows in the bands above it instead.
+ */
+function wallFrame(seq: number): AudioFrame {
+  const k = (seq * HOP_MS) % WALL_BEAT_MS
+  const off = (seq * HOP_MS + WALL_BEAT_MS / 2) % WALL_BEAT_MS
+  return [seq, 0.5, 0.45 * (1 - 0.4 * Math.exp(-k / 25)), 0.145 + 0.3 * Math.exp(-k / 30), 0.031 + 0.17 * Math.exp(-k / 22), 0.003 + 0.07 * Math.exp(-k / 8) + 0.05 * Math.exp(-off / 25)]
+}
+
 /**
  * A song that is quiet for a while and then has a beat, over and over. `?energy=calm` and `?energy=loud`
- * keep it in one of the two, `?noaudio` gives no readings at all.
+ * keep it in one of the two, `?energy=wall` plays hard techno, `?noaudio` gives no readings at all.
  */
 function mockFrame(seq: number, fixed: string | null): AudioFrame {
+  if (fixed === 'wall') return wallFrame(seq)
   const t = seq * HOP_MS
   const loud = fixed ? fixed === 'loud' : t % (CALM_MS + LOUD_MS) >= CALM_MS
   const sway = Math.sin(t / 900)

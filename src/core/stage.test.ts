@@ -33,6 +33,15 @@ function play(stage: Stage, sound: (ms: number) => Sound, seconds: number, { fro
 }
 
 describe('createStage', () => {
+  it('lets go of the tempo when told a new song begins', () => {
+    const stage = createStage()
+    const end = play(stage, kicks(500, { high: 0.03 }), 12)
+    expect(stage.sample(end).tempo).toBeCloseTo(120, 0)
+    stage.newSong()
+    stage.feed(frame(end / 20, kicks(500)(end)), end)
+    expect(stage.sample(end).tempo).toBe(0)
+  })
+
   it('stays dark in silence and ignores noise below the gate', () => {
     const stage = createStage()
     play(stage, () => ({ mid: 1e-5 }), 5)

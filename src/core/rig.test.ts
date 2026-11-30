@@ -8,7 +8,7 @@ const PALETTE: Rgb[] = [
   { r: 40, g: 255, b: 40 },
   { r: 40, g: 40, b: 255 }
 ]
-const signal = (patch: Partial<StageSignal> = {}): StageSignal => ({ live: true, level: 0.7, bass: 0.3, mid: 0.4, high: 0.4, beat: 0, beats: 0, drops: 0, energy: 0.5, mood: 1, ...patch })
+const signal = (patch: Partial<StageSignal> = {}): StageSignal => ({ live: true, level: 0.7, bass: 0.3, mid: 0.4, high: 0.4, beat: 0, beats: 0, pulses: 0, tempo: 0, drops: 0, energy: 0.5, mood: 1, ...patch })
 const input = (patch: Partial<RigInput> = {}): RigInput => ({ signal: signal(), playing: true, speaking: false, show: 'full', palette: PALETTE, ...patch })
 
 const FRAME_MS = 16
@@ -109,10 +109,10 @@ describe('createRig', () => {
   it('jumps brighter on a beat, within a few frames', () => {
     const rig = createRig()
     const before = light(run(rig, input({ signal: signal({ mood: 2 }) }), 2000))
-    const after = light(run(rig, input({ signal: signal({ mood: 2, beats: 1, beat: 1 }) }), 50))
+    const after = light(run(rig, input({ signal: signal({ mood: 2, beats: 1, pulses: 1, beat: 1 }) }), 50))
     expect(after).toBeGreaterThan(before * 1.2)
     // And is back where it was before the next beat is due.
-    expect(light(run(rig, input({ signal: signal({ mood: 2, beats: 1 }) }), 450))).toBeCloseTo(before, 0)
+    expect(light(run(rig, input({ signal: signal({ mood: 2, beats: 1, pulses: 1 }) }), 450))).toBeCloseTo(before, 0)
   })
 
   it('answers a drop with every lamp, thrown wide open', () => {
@@ -120,7 +120,7 @@ describe('createRig', () => {
     const calm = run(rig, input({ signal: signal({ mood: 0 }) }), 3000)
     expect(lit(calm)).toBe(2)
     const before = light(calm)
-    const burst = run(rig, input({ signal: signal({ mood: 2, beats: 1, drops: 1, beat: 1 }) }), 300)
+    const burst = run(rig, input({ signal: signal({ mood: 2, beats: 1, pulses: 1, drops: 1, beat: 1 }) }), 300)
     expect(lit(burst)).toBe(FIXTURES)
     expect(light(burst)).toBeGreaterThan(before * 3)
     // The outermost lamps point far out to their sides.
@@ -131,7 +131,7 @@ describe('createRig', () => {
   it('keeps to its few lamps on a drop when asked for a restrained show', () => {
     const rig = createRig()
     run(rig, input({ show: 'subtle', signal: signal({ mood: 0 }) }), 3000)
-    const burst = run(rig, input({ show: 'subtle', signal: signal({ mood: 2, beats: 1, drops: 1, beat: 1 }) }), 600)
+    const burst = run(rig, input({ show: 'subtle', signal: signal({ mood: 2, beats: 1, pulses: 1, drops: 1, beat: 1 }) }), 600)
     expect(lit(burst)).toBeLessThanOrEqual(6)
   })
 
@@ -152,7 +152,7 @@ describe('createRig', () => {
     const trace: number[] = []
     for (let t = 0; t < 12_000; t += FRAME_MS) {
       const on = Math.floor(t / 50) % 2 === 0
-      const frame = rig.step(input({ signal: signal({ mood: 2, beats: Math.floor(t / 100), beat: on ? 1 : 0, level: on ? 1 : 0.4, bass: on ? 1 : 0 }) }), FRAME_MS)
+      const frame = rig.step(input({ signal: signal({ mood: 2, beats: Math.floor(t / 100), pulses: Math.floor(t / 100), beat: on ? 1 : 0, level: on ? 1 : 0.4, bass: on ? 1 : 0 }) }), FRAME_MS)
       if (t >= 2000) trace.push(light(frame))
     }
     // A flash is a swing of more than a tenth up and back down again: two turns.

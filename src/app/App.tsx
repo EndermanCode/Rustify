@@ -15,7 +15,7 @@ import { usePresence } from './presence'
 import { freshLogin } from './session'
 import { getSettings, useSettings } from './settings'
 import { cue, setPalette, setScene } from './stage/show'
-import { setListening } from './stage/signal'
+import { newSong, setListening } from './stage/signal'
 import { applyAccent, paletteOf } from './theme/accent'
 import { useUpdate } from './update'
 import { ArtistView, LibraryView, ListView, SearchView } from './views/Browse'
@@ -222,7 +222,10 @@ function Shell() {
   const audible = playing && (state?.activeHere ?? false) && show !== 'off' && show !== 'still'
   useEffect(() => setListening(audible), [audible])
   const trackUri = track?.uri
-  useEffect(() => cue(), [trackUri])
+  useEffect(() => {
+    cue()
+    newSong()
+  }, [trackUri])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {

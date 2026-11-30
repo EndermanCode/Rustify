@@ -62,12 +62,17 @@ const LIT = [
 const SPOT = [0, 0, 0, 0, 1, 1, 0, 0, 0, 0]
 /** How much of a lamp's brightness goes with the beat: it is this much brighter on a beat than between two. */
 const BEAT_DEPTH = 0.4
-/** Beats closer together than this do not each get a jump in brightness; three flashes a second is the limit of what is safe to look at. */
-const PULSE_APART_MS = 400
+/**
+ * Jumps in brightness are never closer together than this: three flashes a second is the limit of what
+ * is safe to look at. The signal already spaces its pulses out; this holds whatever it is handed.
+ */
+const PULSE_APART_MS = 320
 const PULSE_DECAY_MS = 170
 /** How long the burst of light on a drop takes to die away. */
 const BURST_DECAY_MS = 1100
 const LOOK_BEATS = 16
+/** A beat every this many milliseconds is what the patterns were made for; faster beats each push them on less. */
+const EASY_BEAT_MS = 480
 const LOOK_MS = 24_000
 const CUE_DOWN_MS = 350
 const CUE_UP_MS = 900
@@ -101,6 +106,7 @@ export function createRig(): Rig {
   let lookBeats = 0
   let lookSince = 0
   let lastBeats = 0
+  let lastPulses = 0
   let lastDrops = 0
   let nod = 0
   let nodSide = 1
@@ -134,21 +140,26 @@ export function createRig(): Rig {
       const scale = show === 'subtle' ? 0.5 : 1
 
       const fresh = signal.beats - lastBeats
+      const flashes = signal.pulses - lastPulses
       const dropped = signal.drops - lastDrops
       lastBeats = signal.beats
+      lastPulses = signal.pulses
       lastDrops = signal.drops
+      // In fast music every beat still moves the lamps, but not as far, and a pattern lasts more of them.
+      const beatMs = signal.tempo > 0 ? 60_000 / signal.tempo : EASY_BEAT_MS
+      const hurry = Math.min(1, Math.max(0.6, beatMs / EASY_BEAT_MS))
       if (moving) {
         phaseTarget += (SPEED[mood] * scale * (0.8 + 0.5 * (live ? signal.energy : 0)) * dt) / 1000
         frame.drift += (dt / 1000) * (0.5 + 0.7 * (live ? signal.energy : 0))
         if (live && fresh > 0) {
-          phaseTarget += KICK[mood] * scale
+          phaseTarget += KICK[mood] * scale * hurry
           nodSide = -nodSide
           nod = nodSide * NOD[mood] * scale
           lookBeats += fresh
-          if (clock - pulseAt >= PULSE_APART_MS) {
-            pulseAt = clock
-            pulse = Math.max(0.6, signal.beat)
-          }
+        }
+        if (live && flashes > 0 && clock - pulseAt >= PULSE_APART_MS) {
+          pulseAt = clock
+          pulse = Math.max(0.6, signal.beat)
         }
         // A drop: every lamp on, thrown wide open, in a new pattern.
         if (live && dropped > 0 && !speaking) {
@@ -159,7 +170,7 @@ export function createRig(): Rig {
           lookSince = clock
         }
         // Every few bars the lamps take up a new pattern and trade colours.
-        if (lookBeats >= LOOK_BEATS || clock - lookSince > LOOK_MS) {
+        if (lookBeats >= (hurry < 0.8 ? 2 * LOOK_BEATS : LOOK_BEATS) || clock - lookSince > LOOK_MS) {
           look++
           lookBeats = 0
           lookSince = clock

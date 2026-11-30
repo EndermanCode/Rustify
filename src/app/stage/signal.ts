@@ -5,6 +5,7 @@
 import { useEffect, useRef } from 'react'
 import { createStage, type StageSignal } from '../../core/stage'
 import { listen } from '../../platform/audio'
+import { note } from '../../platform/log'
 
 /** @param dt milliseconds since the frame before */
 export type FrameListener = (signal: StageSignal, dt: number) => void
@@ -13,6 +14,8 @@ export type FrameListener = (signal: StageSignal, dt: number) => void
 const LINGER_MS = 2000
 /** Without a frame for this long the window is hidden or minimised, and nobody sees the lights. */
 const STALLED_MS = 1500
+/** What the music was taken to be doing is written to the log this often, for tuning against real music. */
+const REPORT_MS = 30_000
 
 const stage = createStage()
 const listeners = new Set<FrameListener>()
@@ -23,6 +26,8 @@ let watchdog: ReturnType<typeof setInterval> | undefined
 let frame = 0
 let lastFrameAt = 0
 let latest: StageSignal = stage.sample(0)
+let reportedAt = 0
+let reported = latest
 
 function end(): void {
   clearTimeout(linger)
@@ -54,6 +59,22 @@ function tick(): void {
   lastFrameAt = now
   if (wanted && !stop) settle()
   latest = stage.sample(now)
+  if (stop && now - reportedAt >= REPORT_MS) {
+    const seconds = (now - reportedAt) / 1000
+    if (reportedAt > 0) {
+      note('show', {
+        live: latest.live,
+        tempo: Math.round(latest.tempo),
+        beatsPerSecond: Number(((latest.beats - reported.beats) / seconds).toFixed(1)),
+        pulsesPerSecond: Number(((latest.pulses - reported.pulses) / seconds).toFixed(1)),
+        drops: latest.drops - reported.drops,
+        mood: latest.mood,
+        energy: Number(latest.energy.toFixed(2))
+      })
+    }
+    reportedAt = now
+    reported = latest
+  }
   listeners.forEach((listener) => listener(latest, dt))
   frame = requestAnimationFrame(tick)
 }
@@ -77,6 +98,11 @@ export function subscribe(listener: FrameListener): () => void {
     if (listeners.size === 0) cancelAnimationFrame(frame)
     settle()
   }
+}
+
+/** A new song begins: its tempo is found afresh instead of being taken from the one before. */
+export function newSong(): void {
+  stage.newSong()
 }
 
 /** The signal as of the last frame. */
