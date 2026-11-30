@@ -54,8 +54,14 @@ const library: Entity[] = [
   entity('playlist', 2, 'Sommer 2026', 'Mara'),
   entity('album', 0, 'Album 1', 'Nova Lane'),
   entity('artist', 1, 'The Quiet Hours', 'Künstler'),
-  entity('playlist', 3, 'Eine Playlist mit einem wirklich sehr langen Namen', 'Du')
+  entity('playlist', 3, 'Eine Playlist mit einem wirklich sehr langen Namen', 'Du'),
+  // `?many` fills the library, for looking at long menus.
+  ...(new URLSearchParams(location.search).has('many') ? Array.from({ length: 40 }, (_, i) => entity('playlist', 10 + i, `Mix ${i + 1}`, 'Du')) : [])
 ]
+
+const LIST_TOTAL = 40
+/** How many entries of a list one stretch stands for; it shows ten tracks of them. */
+const STRETCH = 12
 
 const list = (uri: string, kind: TrackList['kind'], name: string, subtitle: string): TrackList => ({
   uri,
@@ -65,7 +71,9 @@ const list = (uri: string, kind: TrackList['kind'], name: string, subtitle: stri
   subtitle,
   image: cover(1),
   tracks,
-  total: 40
+  total: LIST_TOTAL,
+  // Two entries of every stretch are ones that cannot be shown, as podcast episodes in a playlist are.
+  covered: STRETCH
 })
 
 const LINES = ['Streetlights hum a quiet tune', 'I count the shadows on the wall', 'Every window holds a different moon', '', 'And we keep driving through it all', 'Midnight boulevard, take me home', 'Where the neon never sleeps alone', 'Hold the wheel and let it go', 'Somewhere past the radio', 'Midnight boulevard']
@@ -100,7 +108,15 @@ export function createMockEngine(): Engine {
     state = { ...state, positionMs, at: now, ...patch }
     stateHandlers.forEach((h) => h(state))
   }
-  const later = <T>(value: T): Promise<T> => new Promise((r) => setTimeout(() => r(value), 150))
+  const likes = new Set([tracks[1].uri])
+  /** Tracks per playlist. */
+  const held: Record<string, Set<string>> = { 'spotify:playlist:mock1': new Set([tracks[0].uri]) }
+  // `?slow=2000` makes every answer take that long, `?flaky` makes every other question fail and
+  // `?offline` all of them.
+  const delay = Number(params.get('slow')) || 150
+  let asked = 0
+  const fails = (): boolean => params.has('offline') || (params.has('flaky') && asked++ % 2 === 0)
+  const later = <T>(value: T): Promise<T> => new Promise((done, fail) => setTimeout(() => (fails() ? fail(new Error('Spotify hat nicht geantwortet.')) : done(value)), delay))
 
   const api: EngineApi = {
     search: () => later({ tracks: tracks.slice(0, 6), artists: [0, 1, 2, 3, 4].map((i) => entity('artist', i, TITLES[i][1], 'Künstler')), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, TITLES[i][1])), playlists: library.filter((e) => e.kind === 'playlist') }),
@@ -110,7 +126,12 @@ export function createMockEngine(): Engine {
         ? later({ ...list(uri, 'playlist', 'DJ', 'Spotify'), tracks: [], total: 0, editable: false })
         : later(list(uri, uri.includes('collection') ? 'collection' : 'playlist', uri.includes('collection') ? 'Lieblingssongs' : 'Late Night Drive', 'Du')),
     album: (uri) => later(list(uri, 'album', 'Album 1', 'Nova Lane · 2025')),
-    moreTracks: (_uri, offset) => later(offset < 30 ? tracks.map((t, i) => ({ ...t, uid: `more${offset + i}` })) : []),
+    moreTracks: (_uri, offset) => {
+      const covered = Math.max(0, Math.min(STRETCH, LIST_TOTAL - offset))
+      // Named after where they are in the list, so that a track shown twice or left out is plain to see.
+      const shown = tracks.slice(0, Math.max(0, covered - 2)).map((t, i) => ({ ...t, name: `${t.name} (${offset + i + 1})`, uid: `entry${offset + i}` }))
+      return later({ tracks: shown, covered })
+    },
     artist: (uri) => later<ArtistPage>({ uri, name: 'Nova Lane', image: cover(4), topTracks: tracks.slice(0, 5), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, String(2022 + i))) }),
     // `?clip=<address>` gives every track that clip, for looking at the video layout.
     clip: () => later(params.get('clip')),
@@ -123,6 +144,13 @@ export function createMockEngine(): Engine {
       const track = tracks.find((t) => t.uri === uri)
       if (track) set({ queue: [track, ...state.queue] })
     },
+    // `?nojump` makes every jump within the queue fail, the way Spotify not following one would.
+    async skipTo(entry) {
+      await later(undefined)
+      const at = state.queue.findIndex((t) => (entry.uid ? t.uid === entry.uid : t.uri === entry.uri))
+      if (at < 0 || params.has('nojump')) throw new Error('Spotify ist nicht zu diesem Titel gesprungen.')
+      set({ track: state.queue[at], queue: state.queue.slice(at + 1), positionMs: 0, isPlaying: true, djSpeaking: false })
+    },
     toggle: async () => set({ isPlaying: !state.isPlaying }),
     pause: async () => set({ isPlaying: false }),
     next: async () => set({ track: state.queue[0] ?? state.track, queue: state.queue.slice(1), positionMs: 0, djSpeaking: false }),
@@ -133,10 +161,12 @@ export function createMockEngine(): Engine {
     setVolume: async (volume) => set({ volume }),
     takeOver: async () => set({ activeHere: true, devices: state.devices.map((d) => ({ ...d, active: d.here })) }),
     transferTo: async (id) => set({ activeHere: id === 'here', activeDevice: state.devices.find((d) => d.id === id)?.name ?? null, devices: state.devices.map((d) => ({ ...d, active: d.id === id })) }),
-    playlistAdd: () => later(undefined),
-    playlistRemove: () => later(undefined),
-    likedAdd: () => later(undefined),
-    likedRemove: () => later(undefined),
+    playlistAdd: async (uri, uris) => uris.forEach((track) => (held[uri] ??= new Set()).add(track)),
+    playlistRemove: async (uri, items) => items.forEach((item) => held[uri]?.delete(item.uri)),
+    likedAdd: async (uris) => uris.forEach((uri) => likes.add(uri)),
+    likedRemove: async (uris) => uris.forEach((uri) => likes.delete(uri)),
+    liked: (uris) => later(uris.map((uri) => likes.has(uri))),
+    containing: (track, uris) => later(Object.fromEntries(uris.map((uri) => [uri, held[uri]?.has(track) === true]))),
     logout: async () => {}
   }
 

@@ -3,7 +3,8 @@
 
 import { isSettled, stepSpring, type Motion, type Spring } from '../core/spring'
 
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+/** Whether the person asked their system for less motion. */
+export const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)')
 
 export class SpringValue implements Motion {
   x: number
@@ -42,7 +43,7 @@ export class SpringValue implements Motion {
     this.spring = spring
     this.onRest = options.onRest
     if (options.velocity !== undefined) this.v = options.velocity
-    if (reducedMotion.matches) {
+    if (REDUCED_MOTION.matches) {
       // No travelling motion; the surface cross-fades in CSS instead.
       this.stop()
       this.x = target

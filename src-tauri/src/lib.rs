@@ -1,6 +1,7 @@
 //! Shell of the app: our own UI window plus a hidden window running Spotify's web player ("engine").
 //! The engine does login, DRM and audio; a script injected into it talks to the UI through events.
 
+mod audio;
 mod update;
 
 use std::{
@@ -103,7 +104,7 @@ async fn mini_player(window: WebviewWindow, shell: State<'_, Shell>, on: bool) -
     Ok(())
 }
 
-/// Only the app's own window may ask for updates, not the page running in the engine window.
+/// Only the app's own window may ask for updates or listen to the sound, not the page running in the engine window.
 fn own_window(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "main" { Ok(()) } else { Err("not allowed".into()) }
 }
@@ -189,13 +190,23 @@ pub fn run() {
         // Two instances would mean two web players fighting over the same Spotify session.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .manage(Shell::default())
-        .invoke_handler(tauri::generate_handler![engine_visible, reset_session, set_close_to_tray, mini_player, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![
+            engine_visible,
+            reset_session,
+            set_close_to_tray,
+            mini_player,
+            update_check,
+            update_install,
+            audio::audio_start,
+            audio::audio_stop
+        ])
         .setup(|app| {
             // Diagnostics from the engine script (errors, self-test results). Never contains tokens.
             let log_dir = app.path().app_log_dir()?;
             std::fs::create_dir_all(&log_dir)?;
             let log_path = log_dir.join("engine.log");
             let _ = std::fs::remove_file(&log_path);
+            app.manage(audio::Audio::new(log_path.clone()));
             app.listen_any("engine:log", move |event| append(&log_path, event.payload()));
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

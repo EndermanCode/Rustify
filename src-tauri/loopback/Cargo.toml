@@ -1,0 +1,9 @@
+[package]
+name = "rustify-loopback"
+version = "0.1.0"
+description = "Measures how loud the sound is that the computer is playing, in a few frequency bands"
+edition = "2021"
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.28"

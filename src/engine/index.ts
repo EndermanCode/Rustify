@@ -37,12 +37,17 @@ function start(): void {
   const log = (message: string, data?: unknown): void => emit(EVENTS.log, { at: new Date().toISOString(), message, data })
 
   let blocked = false
+  // Tells one run of this script from the next, so the UI notices when the page was loaded anew.
+  const boot = crypto.randomUUID()
+  /** Questions, as opposed to commands: answering one changes nothing about what is playing. */
+  const QUESTIONS: ReadonlySet<string> = new Set(['search', 'library', 'playlist', 'album', 'moreTracks', 'artist', 'lyrics', 'clip', 'liked', 'containing'])
 
   const status = (): EngineStatus => ({
     // Any page other than the player itself is part of the login flow.
     loggedIn: onPlayer ? session.loggedIn : false,
     ready: onPlayer && !!(session.deviceId && session.spclient && session.spHeaders && session.cluster),
-    blocked
+    blocked,
+    boot
   })
 
   function state(): PlayerState | null {
@@ -124,7 +129,7 @@ function start(): void {
     }
     emit(EVENTS.reply, reply)
     // Show the effect of a command without waiting for the next regular update.
-    setTimeout(announceState, 150)
+    if (!QUESTIONS.has(request.method)) setTimeout(announceState, 150)
   }
 
   // The Tauri bridge appears shortly after this script starts.
@@ -132,12 +137,14 @@ function start(): void {
     const events = window.__TAURI__?.event
     if (!events) return
     clearInterval(wiring)
-    void events.listen<RpcRequest>(EVENTS.call, (event) => void handle(event.payload))
-    void events.listen(EVENTS.hello, () => {
-      announceStatus(true)
-      announceState()
-    })
-    announceStatus(true)
+    // The UI takes the first status as the sign that it can ask; by then the asking must be heard.
+    void Promise.all([
+      events.listen<RpcRequest>(EVENTS.call, (event) => void handle(event.payload)),
+      events.listen(EVENTS.hello, () => {
+        announceStatus(true)
+        announceState()
+      })
+    ]).finally(() => announceStatus(true))
     if (FLAGS.includes('selftest') && onPlayer) void selftest(log, () => status().ready)
     if (FLAGS.includes('probe') && onPlayer) setTimeout(() => void probe(), 15_000)
   }, 100)

@@ -1,9 +1,13 @@
 // Shared building blocks for lists of tracks and cards of albums, artists and playlists.
 
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { formatTime, kindOf, type Entity, type Track } from '../../core/protocol'
 import { shareUrl, useNav } from '../nav'
+import { lookUpLiked, setLiked } from '../likes'
+import { cache } from '../cache'
+import { aheadOnHover } from '../data'
 import { usePlayer } from '../player'
+import { useStageSignal } from '../stage/signal'
 import { MoreIcon, NoteIcon, PauseIcon, PlayIcon } from './icons'
 import { useMenu, type MenuItem } from './Menu'
 
@@ -38,10 +42,31 @@ export function Thumb({ src, round, size }: { src: string | null; round?: boolea
 const STAGGER = 14
 const stagger = (i: number): CSSProperties | undefined => (i < STAGGER ? ({ '--i': i } as CSSProperties) : undefined)
 
-/** Three bars that move while the track plays. */
+/**
+ * Three bars that move while the track plays: with the bass, the mids and the highs of the music where
+ * it can be heard, and by themselves where it cannot.
+ */
 export function Equalizer({ paused }: { paused?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useStageSignal((signal) => {
+    const el = ref.current
+    if (!el) return
+    if (signal.live !== 'live' in el.dataset) {
+      if (signal.live) el.dataset.live = ''
+      else still(el)
+    }
+    if (!signal.live) return
+    const bars = el.children as HTMLCollectionOf<HTMLElement>
+    bars[0].style.transform = `scaleY(${0.2 + 0.8 * signal.bass})`
+    bars[1].style.transform = `scaleY(${0.2 + 0.8 * signal.mid})`
+    bars[2].style.transform = `scaleY(${0.2 + 0.8 * signal.high})`
+  }, !paused)
+  useEffect(() => {
+    if (paused && ref.current) still(ref.current)
+  }, [paused])
+
   return (
-    <span className={`equalizer${paused ? ' is-paused' : ''}`} aria-hidden="true">
+    <span ref={ref} className={`equalizer${paused ? ' is-paused' : ''}`} aria-hidden="true">
       <i />
       <i />
       <i />
@@ -49,24 +74,47 @@ export function Equalizer({ paused }: { paused?: boolean }) {
   )
 }
 
+/** Hands the bars back to their own animation. */
+function still(el: HTMLElement): void {
+  delete el.dataset.live
+  for (const bar of el.children as HTMLCollectionOf<HTMLElement>) bar.style.transform = ''
+}
+
 /** What can be done with a track, for the context menu. */
 export function useTrackMenu(): (track: Track, play: () => void) => MenuItem[] {
-  const { run, notify, library } = usePlayer()
+  const { run, notify, library, api } = usePlayer()
   const { open } = useNav()
   // Playlists the user may change; where Spotify did not say, the attempt decides.
-  const playlists = library.status === 'ready' ? library.data.filter((item) => item.kind === 'playlist' && item.editable !== false) : []
+  const playlists = library.status === 'ready' ? library.data.filter((item) => item.kind === 'playlist' && item.editable !== false && item.name.trim() !== '') : []
+  /**
+   * The liked songs and the playlists, ticked where the track already is. Choosing a ticked one takes
+   * the track out again; where it is not known, choosing adds.
+   */
+  const places = (track: Track, liked: boolean | null, held: Record<string, boolean>): MenuItem[] => [
+    {
+      label: 'Lieblingssongs',
+      checked: liked === true || undefined,
+      onSelect: () => run(() => setLiked(track.uri, !liked), liked ? 'Aus Lieblingssongs entfernt' : 'Zu Lieblingssongs hinzugefügt')
+    },
+    ...playlists.map((playlist) =>
+      held[playlist.uri]
+        ? { label: playlist.name, checked: true, onSelect: () => run((api) => api.playlistRemove(playlist.uri, [{ uri: track.uri }]).then(() => cache.expire(playlist.uri)), `Aus „${playlist.name}“ entfernt`) }
+        : { label: playlist.name, onSelect: () => run((api) => api.playlistAdd(playlist.uri, [track.uri]).then(() => cache.expire(playlist.uri)), `Zu „${playlist.name}“ hinzugefügt`) }
+    )
+  ]
   return (track, play) => [
     { label: 'Abspielen', onSelect: play },
     { label: 'Zur Warteschlange hinzufügen', onSelect: () => run((api) => api.queueAdd(track.uri), 'Zur Warteschlange hinzugefügt') },
     {
-      label: 'Zu Playlist hinzufügen',
-      submenu: [
-        { label: 'Lieblingssongs', onSelect: () => run((api) => api.likedAdd([track.uri]), 'Zu Lieblingssongs hinzugefügt') },
-        ...playlists.map((playlist) => ({
-          label: playlist.name,
-          onSelect: () => run((api) => api.playlistAdd(playlist.uri, [track.uri]), `Zu „${playlist.name}“ hinzugefügt`)
-        }))
-      ]
+      label: 'Playlists',
+      submenu: places(track, null, {}),
+      submenuLoad: async () => {
+        const [liked, held] = await Promise.all([
+          lookUpLiked(track.uri),
+          api.containing(track.uri, playlists.map((playlist) => playlist.uri)).catch((): Record<string, boolean> => ({}))
+        ])
+        return places(track, liked, held)
+      }
     },
     { label: 'Zum Album', disabled: !track.albumUri, onSelect: () => track.albumUri && open(track.albumUri) },
     { label: 'Zum Künstler', disabled: !track.artistUri, onSelect: () => track.artistUri && open(track.artistUri) },
@@ -141,7 +189,7 @@ export function Cards({ items }: { items: Entity[] }) {
         const isPlaying = isCurrent && state?.isPlaying === true
         return (
           <li key={item.uri} className={`card${item.kind === 'artist' ? ' is-round' : ''}${isCurrent ? ' is-current' : ''}`} style={stagger(i)}>
-            <button type="button" className="card-main" onClick={() => open(item.uri)}>
+            <button type="button" className="card-main" onClick={() => open(item.uri)} {...aheadOnHover(item.uri)}>
               <span className="card-art">{item.image ? <Art src={item.image} lazy /> : <NoteIcon size={36} />}</span>
               <span className="row-title">{item.name}</span>
               <span className="row-sub">{item.subtitle}</span>
@@ -221,7 +269,8 @@ function Skeleton({ shape }: { shape: 'tracks' | 'cards' | 'page' }) {
   )
 }
 
-export function Loading({ result, shape }: { result: { status: 'loading' } | { status: 'error'; message: string }; shape?: 'tracks' | 'cards' | 'page' }) {
+/** What stands in for a view that is not there yet: its outline while it loads, or what went wrong and a way to try again. */
+export function Loading({ result, shape }: { result: { status: 'loading' } | { status: 'error'; message: string; retry?(): void }; shape?: 'tracks' | 'cards' | 'page' }) {
   return result.status === 'loading' ? (
     shape ? (
       <Skeleton shape={shape} />
@@ -232,7 +281,12 @@ export function Loading({ result, shape }: { result: { status: 'loading' } | { s
     )
   ) : (
     <p className="view-status" role="alert">
-      Das hat nicht geklappt: {result.message}
+      Das hat nicht geklappt: {result.message}{' '}
+      {result.retry && (
+        <button type="button" className="pill-btn" onClick={result.retry}>
+          Nochmal versuchen
+        </button>
+      )}
     </p>
   )
 }
