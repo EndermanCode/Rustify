@@ -188,6 +188,12 @@ export function formatTime(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
+/**
+ * Spotify's DJ. In the library it is a playlist, but one without a track list: Spotify picks the titles
+ * only while it plays, so it can be started and nothing in it can be chosen.
+ */
+export const DJ_URI = 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq'
+
 export const nextRepeat = (mode: RepeatMode): RepeatMode =>
   mode === 'off' ? 'context' : mode === 'context' ? 'track' : 'off'
 
