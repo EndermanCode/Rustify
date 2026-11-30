@@ -18,7 +18,7 @@ export interface Settings {
   sidePanel: 'off' | 'queue' | 'lyrics' | 'cover'
   /** Show a track's looping video clip on the screen in Now Playing, in place of the cover. */
   showClip: boolean
-  /** How much the lights in Now Playing do: nothing, follow the music with restraint, or everything. */
+  /** How much the lights in Now Playing do: nothing, follow the music with restraint, or everything. Off until chosen. */
   lightShow: Exclude<Show, 'still'>
   /** How clear the glass surfaces are: 0 is the frosted default, 1 is nearly clear glass. */
   glass: number
@@ -29,7 +29,7 @@ export interface Settings {
 }
 
 const KEY = 'reskin.settings'
-const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, lightShow: 'full', glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
+const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, lightShow: 'off', glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
 
 function load(): Settings {
   try {

@@ -13,7 +13,7 @@ import { useMenu } from '../components/Menu'
 import { REDUCED_MOTION, SpringValue } from '../motion'
 import { useEngineData, usePlayer } from '../player'
 import { useCrossfade } from '../presence'
-import { useSettings } from '../settings'
+import { updateSettings, useSettings } from '../settings'
 import { LedBackdrop, LedPicture, Truss } from '../stage/LedWall'
 import { StageLights } from '../stage/StageLights'
 
@@ -124,6 +124,26 @@ interface StageProps {
   onClipFail(): void
 }
 
+/** Turns the light show on and off without leaving Now Playing. The choice is kept like any other setting. */
+function ShowSwitch() {
+  const { lightShow } = useSettings()
+  const { notify } = usePlayer()
+  return (
+    <button
+      type="button"
+      className="show-switch"
+      role="switch"
+      aria-checked={lightShow !== 'off'}
+      onClick={() => {
+        if (!updateSettings({ lightShow: lightShow === 'off' ? 'full' : 'off' })) notify('Das konnte nicht gespeichert werden.')
+      }}
+    >
+      Lichtshow
+      <span className="switch" aria-hidden="true" />
+    </button>
+  )
+}
+
 /**
  * The stage: a screen showing what is playing and its lyrics, the setlist beside it, a truss of lamps
  * above and their light over everything.
@@ -179,6 +199,7 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
         <LyricsView lyrics={state.djSpeaking ? null : lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} position={position} none={state.djSpeaking ? 'DJ Ben spricht gerade.' : undefined} />
       </div>
       {settings.lightShow !== 'off' && <StageLights />}
+      <ShowSwitch />
     </div>
   )
 }

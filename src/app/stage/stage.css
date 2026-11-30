@@ -63,6 +63,35 @@
   background: #1a1a22;
 }
 
+/* The light show's switch, in the lower corner of the screen and above the light. */
+.show-switch {
+  position: absolute;
+  right: 44px;
+  bottom: 116px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  background: rgb(20 20 26 / 0.6);
+  backdrop-filter: blur(12px);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-2);
+  opacity: 0.6;
+  transition: opacity 0.2s;
+}
+
+.show-switch:hover,
+.show-switch:focus-visible {
+  opacity: 1;
+}
+
+.show-switch > .switch {
+  scale: 0.8;
+}
+
 .stage-lights {
   position: absolute;
   inset: 0;

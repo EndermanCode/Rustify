@@ -246,16 +246,11 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
           </Group>
 
           <Group title="Bühne">
-            <Segmented
+            <Switch
               label="Lichtshow"
-              hint="Die Scheinwerfer in Now Playing folgen dem, was der Computer abspielt. Dafür wird nur gemessen, wie laut es ist; nichts wird aufgezeichnet. Aus: Die Scheinwerfer bleiben dunkel."
-              value={settings.lightShow}
-              options={[
-                ['off', 'Aus'],
-                ['subtle', 'Dezent'],
-                ['full', 'Voll']
-              ]}
-              onChange={(lightShow) => set({ lightShow })}
+              hint="Die Scheinwerfer in Now Playing folgen dem, was der Computer abspielt. Dafür wird nur gemessen, wie laut es ist; nichts wird aufgezeichnet."
+              checked={settings.lightShow !== 'off'}
+              onChange={(on) => set({ lightShow: on ? 'full' : 'off' })}
             />
             {settings.lightShow !== 'off' && <SignalStatus />}
             <Switch label="Video-Clips auf der Leinwand" hint="Hat ein Titel einen Clip, läuft er statt des Covers." checked={settings.showClip} onChange={(showClip) => set({ showClip })} />
