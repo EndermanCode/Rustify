@@ -1,7 +1,7 @@
 // App-wide access to the engine: live status and playback state, plus `run` for commands.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { positionAt, type EngineApi, type EngineStatus, type Entity, type PlayerState, type PlayRequest } from '../core/protocol'
+import { DJ_URI, positionAt, type EngineApi, type EngineStatus, type Entity, type PlayerState, type PlayRequest } from '../core/protocol'
 import { engine } from '../platform/engine'
 import { answers, rememberedLibrary, rememberLibrary } from './cache'
 
@@ -47,6 +47,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef(state)
   stateRef.current = state
   const toastId = useRef(0)
+  /** What was playing when the pending request was made. */
+  const playingBefore = useRef<string | undefined>(undefined)
 
   useEffect(() => engine.onStatus(setStatus), [])
   useEffect(() => engine.onState(setState), [])
@@ -72,6 +74,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const play = useCallback(
     (request: PlayRequest) => {
+      playingBefore.current = stateRef.current?.track?.uri
       setPending(request.trackUri ?? request.contextUri)
       engine.api.play(request).catch((err: Error) => {
         setPending(null)
@@ -87,9 +90,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (pending === null) return
     if (pending === playingUri || pending === contextUri) return setPending(null)
-    const t = setTimeout(() => setPending(null), PENDING_TIMEOUT_MS)
+    const t = setTimeout(() => {
+      setPending(null)
+      // Spotify does not offer the DJ in every player and then ignores the request without a word.
+      if (pending === DJ_URI && stateRef.current?.track?.uri === playingBefore.current) {
+        show('Der DJ ist hier nicht gestartet. Starte ihn am Handy – dann lässt er sich von hier steuern und übernehmen.', 'error')
+      }
+    }, PENDING_TIMEOUT_MS)
     return () => clearTimeout(t)
-  }, [pending, playingUri, contextUri])
+  }, [pending, playingUri, contextUri, show])
 
   const toggle = useCallback(() => {
     setState((s) => (s ? { ...s, isPlaying: !s.isPlaying, positionMs: positionAt(s, Date.now()), at: Date.now() } : s))

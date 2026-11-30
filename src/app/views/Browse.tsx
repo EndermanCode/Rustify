@@ -1,7 +1,7 @@
 // The browsing views: search, library, track lists (playlist / album / liked songs) and artist pages.
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import type { Track, TrackList } from '../../core/protocol'
+import { DJ_URI, type Track, type TrackList } from '../../core/protocol'
 import { engine } from '../../platform/engine'
 import { NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
 import { Art, Cards, Empty, Loading, TrackRows } from '../components/lists'
@@ -151,17 +151,28 @@ function useMoreTracks(list: TrackList | null): { extra: Track[]; state: 'idle' 
 }
 
 export function ListView({ uri }: { uri: string }) {
-  const { play, pending, api, notify, state, toggle } = usePlayer()
+  const { play, pending, api, notify, state, toggle, library } = usePlayer()
   // Entries removed here disappear at once; Spotify's own list no longer has them either.
   const [removed, setRemoved] = useState<ReadonlySet<Track>>(new Set())
   const isAlbum = uri.startsWith('spotify:album:')
   const result = useEngineData(uri, (api) => (isAlbum ? api.album(uri) : api.playlist(uri)))
-  const list = result.status === 'ready' ? result.data : null
+  // A list Spotify will not describe, the DJ for one, can still be started: what the library knows
+  // about it is enough for that.
+  const known = !isAlbum && result.status === 'error' && library.status === 'ready' ? library.data.find((item) => item.uri === uri) : undefined
+  const list: TrackList | null =
+    result.status === 'ready'
+      ? result.data
+      : known || (result.status === 'error' && uri === DJ_URI)
+        ? { uri, contextUri: uri, kind: 'playlist', name: known?.name || 'DJ', subtitle: known?.subtitle ?? '', image: known?.image ?? null, tracks: [], total: 0, editable: false }
+        : null
   const more = useMoreTracks(list)
   if (!list) return <div className="view">{result.status !== 'ready' && <Loading result={result} shape="page" />}</div>
   const tracks = [...list.tracks, ...more.extra].filter((track) => !removed.has(track))
   const liked = list.kind === 'collection'
   const isCurrent = state?.contextUri === list.contextUri
+  const isDj = list.contextUri === DJ_URI
+  // Spotify's own lists that arrive without titles are put together only once they play.
+  const live = isDj || (list.kind === 'playlist' && list.editable === false && list.total === 0)
   const canRemove = liked || (list.kind === 'playlist' && list.editable !== false)
   const remove = (track: Track): void => {
     const done = liked ? api.likedRemove([track.uri]) : api.playlistRemove(list.contextUri, [{ uri: track.uri, uid: track.uid }])
@@ -178,14 +189,19 @@ export function ListView({ uri }: { uri: string }) {
     <div className="view">
       <Header
         image={list.image}
-        kicker={KICKER[list.kind]}
+        kicker={isDj ? 'DJ' : KICKER[list.kind]}
         title={list.name}
-        subtitle={[list.subtitle, `${Math.max(0, list.total - removed.size)} Titel`].filter(Boolean).join(' · ')}
+        subtitle={[list.subtitle, live ? '' : `${Math.max(0, list.total - removed.size)} Titel`].filter(Boolean).join(' · ')}
         pending={pending === list.contextUri}
         playing={isCurrent && state?.isPlaying}
         // The list that is already running is paused and resumed here, not started over.
-        onPlay={tracks.length > 0 ? () => (isCurrent ? toggle() : play({ contextUri: list.contextUri })) : undefined}
+        onPlay={tracks.length > 0 || live ? () => (isCurrent ? toggle() : play({ contextUri: list.contextUri })) : undefined}
       />
+      {live && tracks.length === 0 && (
+        <Empty icon={<NoteIcon size={30} />} title={isDj ? 'Dein DJ legt live auf' : 'Diese Liste entsteht beim Abspielen'}>
+          Spotify stellt die Titel erst während der Wiedergabe zusammen. Was als Nächstes kommt, steht dann in der Warteschlange.
+        </Empty>
+      )}
       <TrackRows
         tracks={tracks}
         numbered={isAlbum}

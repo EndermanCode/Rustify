@@ -1,6 +1,6 @@
 // Stand-in engine with made-up data, used when the UI runs in a plain browser (design work, screenshots).
 
-import type { ArtistPage, EngineApi, EngineStatus, Entity, PlayerState, Track, TrackList } from '../core/protocol'
+import { DJ_URI, type ArtistPage, type EngineApi, type EngineStatus, type Entity, type PlayerState, type Track, type TrackList } from '../core/protocol'
 import type { Engine } from './engine'
 
 const PALETTE = [
@@ -48,6 +48,7 @@ const tracks: Track[] = TITLES.map(([name, artists], i) => ({
 const entity = (kind: Entity['kind'], i: number, name: string, subtitle: string): Entity => ({ uri: `spotify:${kind}:mock${i}`, kind, name, subtitle, image: cover(i + 2) })
 const library: Entity[] = [
   { uri: 'spotify:collection:tracks', kind: 'collection', name: 'Lieblingssongs', subtitle: '412 Songs', image: cover(3) },
+  { uri: DJ_URI, kind: 'playlist', name: 'DJ', subtitle: 'Spotify', image: cover(5), editable: false },
   entity('playlist', 0, 'Late Night Drive', 'Du'),
   entity('playlist', 1, 'Fokus', 'Du'),
   entity('playlist', 2, 'Sommer 2026', 'Mara'),
@@ -102,7 +103,10 @@ export function createMockEngine(): Engine {
   const api: EngineApi = {
     search: () => later({ tracks: tracks.slice(0, 6), artists: [0, 1, 2, 3, 4].map((i) => entity('artist', i, TITLES[i][1], 'Künstler')), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, TITLES[i][1])), playlists: library.filter((e) => e.kind === 'playlist') }),
     library: () => later(library),
-    playlist: (uri) => later(list(uri, uri.includes('collection') ? 'collection' : 'playlist', uri.includes('collection') ? 'Lieblingssongs' : 'Late Night Drive', 'Du')),
+    playlist: (uri) =>
+      uri === DJ_URI
+        ? later({ ...list(uri, 'playlist', 'DJ', 'Spotify'), tracks: [], total: 0, editable: false })
+        : later(list(uri, uri.includes('collection') ? 'collection' : 'playlist', uri.includes('collection') ? 'Lieblingssongs' : 'Late Night Drive', 'Du')),
     album: (uri) => later(list(uri, 'album', 'Album 1', 'Nova Lane · 2025')),
     moreTracks: (_uri, offset) => later(offset < 30 ? tracks.map((t, i) => ({ ...t, uid: `more${offset + i}` })) : []),
     artist: (uri) => later<ArtistPage>({ uri, name: 'Nova Lane', image: cover(4), topTracks: tracks.slice(0, 5), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, String(2022 + i))) }),
