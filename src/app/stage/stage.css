@@ -219,15 +219,34 @@
   pointer-events: none;
 }
 
-/* Zero width with a full minimum keeps a long title from widening the column. */
+/* Zero width with a minimum keeps a long title from widening the column. In a low window the picture
+   shrinks with the height, but the title keeps a width worth reading. */
 .lower-third {
   width: 0;
-  min-width: 100%;
+  min-width: max(100%, min(440px, 34vw));
   text-align: center;
   text-shadow: 0 2px 14px rgb(0 0 0 / 0.7);
 }
 
+/* The title stays on the centre line; its button stands beside it, balanced by an empty column. */
+.lower-title {
+  display: grid;
+  grid-template-columns: minmax(40px, 1fr) minmax(0, auto) minmax(40px, 1fr);
+  align-items: center;
+}
+
+.lower-title h1 {
+  grid-column: 2;
+}
+
+.lower-title .like-btn {
+  grid-column: 3;
+  justify-self: start;
+  margin-left: 4px;
+}
+
 .lower-third h1 {
+  min-width: 0;
   font: 800 1.625rem/1.15 var(--font-display);
   letter-spacing: -0.02em;
   overflow: hidden;
@@ -285,9 +304,25 @@
 
 .has-clip .lower-third {
   align-self: end;
+  min-width: 100%;
   padding: 0 26px 28px;
   text-align: left;
   pointer-events: none;
+}
+
+.has-clip .lower-title {
+  grid-template-columns: minmax(0, auto) minmax(40px, 1fr);
+}
+
+.has-clip .lower-title h1 {
+  grid-column: 1;
+}
+
+/* The text over a clip lets clicks through to nothing; its button must still take them. */
+.has-clip .lower-title .like-btn {
+  grid-column: 2;
+  pointer-events: auto;
+  color: #fff;
 }
 
 .has-clip .lower-third h1 {

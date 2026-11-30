@@ -131,6 +131,12 @@ img {
   color: var(--tint);
 }
 
+/* Liked: the plus turns into a filled tick in the accent colour. */
+.like-btn.is-liked,
+.like-btn.is-liked:hover:not(:disabled) {
+  color: var(--tint);
+}
+
 /* A dot under a switched-on control, so the state does not rest on colour alone. */
 .icon-btn.is-on::after {
   content: '';
@@ -1895,6 +1901,8 @@ img {
   min-width: 220px;
   max-width: 320px;
   display: grid;
+  /* Without the zero minimum a long name would push its row, tick and all, out past the edge. */
+  grid-template-columns: minmax(0, 1fr);
   padding: 6px;
   border-radius: 14px;
   background: var(--material-sheen), var(--material-menu);
@@ -1902,6 +1910,11 @@ img {
   backdrop-filter: var(--material-blur);
   border: 1px solid var(--hairline);
   box-shadow: var(--shadow-float), var(--edge);
+  /* With many playlists the menu is longer than the window; it then scrolls instead of running off it. */
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   /* Grows out of the point it was opened from (the origin is set next to the position), and shrinks back into it. */
   transition:
     opacity 0.16s ease,
@@ -1921,10 +1934,20 @@ img {
 }
 
 .menu-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 6px 10px 4px;
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-3);
+}
+
+.menu-title .spinner {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
 }
 
 .menu button {

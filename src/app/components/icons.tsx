@@ -113,6 +113,19 @@ export const MiniPlayerIcon = icon(
 )
 export const ExpandIcon = icon(<path {...stroke} d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />)
 export const QueueAddIcon = icon(<path {...stroke} d="M4 7h11M4 12h7M4 17h7M17 12v7M13.500 15.500h7" />)
+export const PlusCircleIcon = icon(
+  <g {...stroke}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 8.200v7.600M8.200 12h7.600" />
+  </g>
+)
+/** A filled disc with the tick cut out of it. */
+export const CheckCircleIcon = icon(
+  <path
+    fillRule="evenodd"
+    d="M12 2.500a9.500 9.500 0 1 0 0 19 9.500 9.500 0 0 0 0-19Zm4.640 7.330a.950.950 0 0 0-1.380-1.300l-4.500 4.780-2.050-2.050a.950.950 0 0 0-1.340 1.340l2.740 2.740a.950.950 0 0 0 1.360-.020l5.170-5.490Z"
+  />
+)
 export const CheckIcon = icon(<path {...stroke} d="m5 12.500 4.500 4.500L19 7.500" />)
 export const WarningIcon = icon(
   <g {...stroke}>

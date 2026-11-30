@@ -7,6 +7,7 @@ import { DJ_URI, upcoming, type Lyrics, type PlayerState, type Track } from '../
 import { project, rubberband, SPRINGS, velocityOf } from '../../core/spring'
 import { Clock } from '../components/Clock'
 import { NoteIcon } from '../components/icons'
+import { LikeButton } from '../components/LikeButton'
 import { Equalizer, Thumb, useTrackMenu } from '../components/lists'
 import { useMenu } from '../components/Menu'
 import { REDUCED_MOTION, SpringValue } from '../motion'
@@ -149,7 +150,10 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
                 <Equalizer paused={!state.isPlaying} /> DJ Ben spricht
               </p>
             )}
-            <h1 title={track.name}>{track.name}</h1>
+            <div className="lower-title">
+              <h1 title={track.name}>{track.name}</h1>
+              <LikeButton uri={track.uri} size={22} />
+            </div>
             <p title={track.artists}>{track.artists}</p>
             {!state.activeHere && state.activeDevice && <p className="lower-device">Wiedergabe auf {state.activeDevice}</p>}
           </div>

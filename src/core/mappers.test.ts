@@ -89,7 +89,7 @@ describe('searchFromGql', () => {
 
 describe('lists', () => {
   it('maps the library and drops unknown entries', () => {
-    const data = { me: { libraryV3: { items: [{ item: { data: { uri: 'spotify:playlist:p', name: 'PL' } } }, { item: { data: { uri: 'spotify:show:s' } } }, {}] } } }
+    const data = { me: { libraryV3: { items: [{ item: { data: { uri: 'spotify:playlist:p', name: 'PL' } } }, { item: { data: { uri: 'spotify:show:s' } } }, { item: { __typename: 'NotFound', _uri: 'spotify:playlist:gone' } }, {}] } } }
     expect(libraryFromGql(data).map((e) => e.uri)).toEqual(['spotify:playlist:p'])
     expect(libraryFromGql(undefined)).toEqual([])
   })
@@ -232,6 +232,10 @@ describe('stateFromCluster', () => {
   })
 
   it('copes with an empty cluster', () => {
+    // The app was closed mid-track: the state still says "playing", on a device that no longer exists.
+    for (const gone of [{ active_device_id: 'old' }, { active_device_id: '' }]) {
+      expect(stateFromCluster(cluster(gone), 'me', 0)).toMatchObject({ isPlaying: false, positionMs: 30_000, volume: null, activeHere: false })
+    }
     expect(stateFromCluster({ player_state: {} }, null, 0)).toMatchObject({ track: null, isPlaying: false, positionMs: 0, queue: [], volume: null, activeHere: false, devices: [] })
   })
 })
