@@ -108,15 +108,16 @@ fn own_window(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "main" { Ok(()) } else { Err("not allowed".into()) }
 }
 
-/// The version of a newer release on GitHub, if there is one. Builds for development never update.
+/// The version of a newer release on GitHub, if there is one; `dev` includes the dev releases. Builds for
+/// development never update.
 #[tauri::command]
-async fn update_check(app: AppHandle, window: WebviewWindow) -> Result<Option<String>, String> {
+async fn update_check(app: AppHandle, window: WebviewWindow, dev: bool) -> Result<Option<String>, String> {
     own_window(&window)?;
     if cfg!(debug_assertions) {
         return Ok(None);
     }
     let current = app.package_info().version.to_string();
-    tauri::async_runtime::spawn_blocking(move || update::newer_than(&current)).await.map_err(|err| err.to_string())?
+    tauri::async_runtime::spawn_blocking(move || update::newer_than(&current, dev)).await.map_err(|err| err.to_string())?
 }
 
 /// Downloads the setup of that version, starts it silently and quits; the setup starts the new version.

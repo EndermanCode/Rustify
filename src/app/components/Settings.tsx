@@ -260,6 +260,16 @@ export function Settings({ closing, onClose }: { closing?: boolean; onClose(): v
                 void engine.shell.setCloseToTray(closeToTray)
               }}
             />
+            <Segmented
+              label="Updates"
+              hint="Dev bietet auch Vorabversionen an. Sie erscheinen früher und sind weniger erprobt."
+              value={settings.updateChannel}
+              options={[
+                ['stable', 'Stabil'],
+                ['dev', 'Dev']
+              ]}
+              onChange={(updateChannel) => set({ updateChannel })}
+            />
           </Group>
 
           <Group title="Konto">

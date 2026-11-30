@@ -162,7 +162,7 @@ export function createMockEngine(): Engine {
       resetSession: async () => {},
       version: async () => 'Vorschau',
       // `?update` pretends a newer version is out.
-      checkUpdate: async () => (params.has('update') ? '9.9.9' : null),
+      checkUpdate: async (dev) => (params.has('update') ? (dev ? '9.9.9-dev.3' : '9.9.9') : null),
       installUpdate: () => new Promise((_done, fail) => setTimeout(() => fail(new Error('In der Vorschau gibt es kein Update.')), 1500))
     }
   }

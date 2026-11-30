@@ -2,14 +2,15 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    # main ergibt ein stabiles Release, dev eine Vorabversion (Pre-release).
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release
+  group: release-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -22,6 +23,8 @@ jobs:
       # src-tauri/.cargo/config.toml zeigt auf einen lokalen Pfad; im CI ins Projekt bauen.
       CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
       GH_TOKEN: ${{ github.token }}
+      # Alles außer main ist eine Vorabversion, auch ein von Hand gestarteter Lauf auf einem anderen Branch.
+      DEV: ${{ github.ref_name != 'main' && '--dev' || '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,7 +51,7 @@ jobs:
       - name: Version festlegen
         id: version
         run: |
-          VERSION=$(git ls-remote --tags origin 'v*' | node scripts/next-version.mjs)
+          VERSION=$(git ls-remote --tags origin 'v*' | node scripts/next-version.mjs $DEV)
           node -e "
             const fs = require('fs'), file = 'src-tauri/tauri.conf.json'
             const conf = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -68,4 +71,5 @@ jobs:
           gh release create "$TAG" src-tauri/target/release/bundle/nsis/*-setup.exe \
             --target "$GITHUB_SHA" \
             --title "Rustify $TAG" \
-            --generate-notes
+            --generate-notes \
+            ${DEV:+--prerelease}
