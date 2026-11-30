@@ -89,23 +89,101 @@ describe('createStage', () => {
   it('comes down for a quiet passage and back up after it, without flapping', () => {
     const stage = createStage()
     const loud = kicks(460, { high: 0.06 })
-    const moods: number[] = []
     let t = 0
     // Twenty seconds each, looking at the mood twice a second.
-    const section = (sound: (ms: number) => Sound, gain: number): void => {
+    const section = (sound: (ms: number) => Sound, gain: number): number[] => {
+      const moods: number[] = []
       for (let i = 0; i < 1000; i++, t += 20) {
         stage.feed(frame(t / 20, sound(t), gain), t)
         if (i % 25 === 0) moods.push(stage.sample(t).mood)
       }
+      return moods
     }
-    section(loud, 1)
+    const rising = (moods: number[]): boolean => moods.every((m, i) => i === 0 || m >= moods[i - 1])
+    const falling = (moods: number[]): boolean => moods.every((m, i) => i === 0 || m <= moods[i - 1])
+
+    expect(rising(section(loud, 1))).toBe(true)
     expect(stage.sample(t).mood).toBe(2)
-    section(pad, 0.18)
+    expect(falling(section(pad, 0.18))).toBe(true)
     expect(stage.sample(t).mood).toBe(0)
-    section(loud, 1)
+    expect(rising(section(loud, 1))).toBe(true)
     expect(stage.sample(t).mood).toBe(2)
-    // Up two steps, down two, up two again: six changes, none of them taken back.
-    expect(moods.filter((m, i) => i > 0 && m !== moods[i - 1]).length).toBe(6)
+  })
+
+  it('is up within two seconds of the music picking up', () => {
+    const stage = createStage()
+    let t = play(stage, pad, 15)
+    expect(stage.sample(t).mood).toBe(0)
+    // Getting busier without a bang: the beat fades in over the pad.
+    t = play(stage, (ms) => ({ ...pad(), bass: 0.01 + 0.05 * Math.exp(-(ms % 460) / 60), high: 0.03 }), 2, { from: t })
+    expect(stage.sample(t).mood).toBeGreaterThanOrEqual(1)
+  })
+
+  describe('drops', () => {
+    const beat = kicks(460, { high: 0.06 })
+    /** The beat without its kick drum, the way a build-up holds it back. */
+    const held = (ms: number): Sound => ({ ...beat(ms), bass: 0.004 })
+
+    it('finds none in a beat that just keeps going', () => {
+      const stage = createStage()
+      const end = play(stage, beat, 40)
+      expect(stage.sample(end).drops).toBe(0)
+    })
+
+    it('does not take the start of a song for one', () => {
+      const stage = createStage()
+      let t = play(stage, () => ({}), 5)
+      t = play(stage, beat, 1, { from: t })
+      expect(stage.sample(t).drops).toBe(0)
+    })
+
+    it('hears the bass come back after a build-up, and is at full mood at once', () => {
+      const stage = createStage()
+      let t = play(stage, beat, 12)
+      t = play(stage, held, 8, { from: t })
+      const before = stage.sample(t)
+      expect(before.drops).toBe(0)
+      t = play(stage, beat, 0.3, { from: t })
+      const after = stage.sample(t)
+      expect(after.drops).toBe(1)
+      expect(after.mood).toBe(2)
+      // One drop, not one per beat that follows.
+      t = play(stage, beat, 10, { from: t })
+      expect(stage.sample(t).drops).toBe(1)
+    })
+
+    it('hears a quiet passage end with a bang', () => {
+      const stage = createStage()
+      let t = play(stage, beat, 12)
+      t = play(stage, pad, 10, { from: t, gain: 0.2 })
+      expect(stage.sample(t).mood).toBe(0)
+      t = play(stage, beat, 0.3, { from: t })
+      expect(stage.sample(t).drops).toBe(1)
+      expect(stage.sample(t).mood).toBe(2)
+    })
+
+    it('hears the beat hit again after a short gap', () => {
+      const stage = createStage()
+      let t = play(stage, beat, 12)
+      t = play(stage, () => ({}), 0.3, { from: t })
+      t = play(stage, beat, 0.3, { from: t })
+      expect(stage.sample(t).drops).toBe(1)
+    })
+
+    it('hears a quiet opening give way to the full song', () => {
+      const stage = createStage()
+      let t = play(stage, pad, 10, { gain: 0.15 })
+      expect(stage.sample(t).drops).toBe(0)
+      t = play(stage, beat, 0.3, { from: t })
+      expect(stage.sample(t).drops).toBe(1)
+    })
+
+    it('does not make one of a soft song getting a little louder', () => {
+      const stage = createStage()
+      let t = play(stage, pad, 12, { gain: 0.6 })
+      t = play(stage, pad, 5, { from: t })
+      expect(stage.sample(t).drops).toBe(0)
+    })
   })
 
   it('gives the same result whether readings arrive evenly or in bursts', () => {

@@ -2,6 +2,7 @@
 // program compiled once, and the stage view only puts it in place and takes it out again.
 
 import { FIXTURES, type RigFrame } from '../../core/rig'
+import { note } from '../../platform/log'
 import { FRAGMENT, VERTEX } from './shader'
 import { watchShow, type Scene } from './show'
 
@@ -23,6 +24,8 @@ const STILL_MS = 250
 /** Frames slower than this, over a stretch of them, mean the graphics cannot keep up. */
 const SLOW_MS = 24
 const SLOW_STRETCH = 90
+/** After this long of a running show, how smoothly it ran is written to the log, once. */
+const REPORT_AFTER_MS = 20_000
 
 const UNIFORMS = ['uRes', 'uTime', 'uTruss', 'uFloor', 'uWall', 'uPicture', 'uBeam', 'uColor', 'uWash', 'uFloorGlow', 'uHouse'] as const
 type Uniforms = Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>
@@ -38,6 +41,9 @@ let scale = 0
 let layout: Layout = { truss: 0.1, floor: 0.88, wall: [0, 0, 0, 0], picture: [0, 0, 0, 0] }
 let sinceDraw = Infinity
 let slowFrames = 0
+let ranMs = 0
+let ranFrames = 0
+let reported = false
 let onFlat: ((flat: boolean) => void) | undefined
 
 function compile(context: WebGL2RenderingContext): Uniforms | null {
@@ -91,20 +97,27 @@ function fit(): void {
 
 function draw(frame: RigFrame, scene: Scene, dt: number): void {
   if (!gl || !uniforms || lost) return
-  const moving = scene.playing && scene.show !== 'off'
-  // A window that is not being worked in gets half the frames.
-  const every = !moving ? STILL_MS : document.hasFocus() ? 0 : 30
+  const moving = scene.playing && scene.show !== 'off' && scene.show !== 'still'
   sinceDraw += dt
-  if (sinceDraw < every) return
+  if (!moving && sinceDraw < STILL_MS) return
   sinceDraw = 0
 
-  if (moving && document.hasFocus()) {
+  if (moving) {
+    ranMs += dt
+    ranFrames++
+    if (!reported && ranMs > REPORT_AFTER_MS) {
+      reported = true
+      note('lights', { framesPerSecond: Math.round((ranFrames / ranMs) * 1000), scale: SCALES[scale], canvas: `${canvas.width}x${canvas.height}` })
+    }
     slowFrames = dt > SLOW_MS ? slowFrames + 1 : Math.max(0, slowFrames - 2)
     if (slowFrames > SLOW_STRETCH) {
       slowFrames = 0
-      if (scale < SCALES.length - 1) scale++
-      else {
+      if (scale < SCALES.length - 1) {
+        scale++
+        note('lights: too slow, drawing coarser', { scale: SCALES[scale] })
+      } else {
         // Not even the coarsest picture runs smoothly: a still one made of gradients takes its place.
+        note('lights: too slow at any size, giving up')
         usable = false
         uniforms = null
         canvas.remove()
@@ -141,6 +154,8 @@ export function setLayout(next: Layout): void {
 export function mountLights(host: HTMLElement, flat: (flat: boolean) => void): () => void {
   onFlat = flat
   if (!start()) {
+    if (!reported) note('lights: no WebGL, showing a still picture')
+    reported = true
     flat(true)
     return () => {}
   }

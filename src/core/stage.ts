@@ -19,6 +19,8 @@ export interface StageSignal {
   beat: number
   /** How many beats there have been; a change means a new one. */
   beats: number
+  /** How many times the music has come crashing back in after holding back; a change means it just did. */
+  drops: number
   /** How much is going on, over seconds rather than moments. */
   energy: number
   mood: Mood
@@ -41,7 +43,7 @@ export const TUNING = {
     snapAfterMs: 3000
   },
   /** How fast each value rises and falls. */
-  envelope: { level: [40, 300], bass: [20, 180], mid: [40, 250], high: [20, 120] },
+  envelope: { level: [25, 220], bass: [15, 150], mid: [30, 200], high: [15, 110] },
   beat: {
     windowMs: 800,
     /** How far the bass has to stand out from its recent average, in average deviations. */
@@ -58,18 +60,46 @@ export const TUNING = {
     broadStrength: 0.6
   },
   energy: {
-    averageMs: 3000,
-    rateMs: 4000,
+    averageMs: 2000,
+    rateMs: 2500,
     /** Beats per second that count as full. */
     fullRate: 2.2,
     /** Level, beat density, brightness of the sound. The level counts least: it is evened out by design. */
     weights: [0.2, 0.5, 0.3],
-    riseMs: 1200,
-    fallMs: 4500,
+    riseMs: 600,
+    fallMs: 3000,
     /** Energy above which the mood goes up a step, and below which it comes down again. */
     up: [0.4, 0.66],
     down: [0.3, 0.54],
-    dwellMs: 2500
+    /** How long a mood lasts at least before the next step: going up is quick, coming down takes its time. */
+    dwellUpMs: 900,
+    dwellDownMs: 2500
+  },
+  /** A drop: a beat on which the music is suddenly all there, after it held back. */
+  drop: {
+    /** A drop is looked for this long after a beat; the sound needs a moment to show what it has become. */
+    armedMs: 140,
+    apartMs: 6000,
+    /** Not in the first moments after a silence: a song starting is not a drop. */
+    settleMs: 1500,
+    /** Without bass it is an accent, not a drop. */
+    bass: 0.55,
+    /** The bass is back: it averaged less than this over the last seconds (a steady kick averages about 0.3). */
+    bassSlowMs: 4000,
+    bassAbsent: 0.12,
+    /** It is much louder than it was over the last seconds. */
+    levelHigh: 0.85,
+    levelJump: 0.28,
+    levelSlowMs: 3000,
+    /** It is this many times louder than the loudest there was before the beat. */
+    surge: 1.8,
+    /** It comes right after a gap: a moment below `gapLevel`, at least `gapMs` long, no more than `gapWithinMs` ago. */
+    gapLevel: 0.3,
+    gapMs: 100,
+    gapWithinMs: 450,
+    gapStrength: 0.8,
+    /** What a drop lifts the energy to; the mood goes to the top at once. */
+    energy: 0.9
   },
   starve: { afterMs: 160, decayMs: 300, energyDecayMs: 3000, deadMs: 1500 }
 }
@@ -87,7 +117,7 @@ export interface Stage {
 }
 
 export function createStage(tuning = TUNING): Stage {
-  const { gain, envelope, beat, energy: en, starve } = tuning
+  const { gain, envelope, beat, energy: en, drop, starve } = tuning
 
   // Loudest recent level of: overall, bass, low mids, mids, highs.
   let ref = [0, 0, 0, 0, 0]
@@ -117,12 +147,22 @@ export function createStage(tuning = TUNING): Stage {
   let energy = 0
   let mood: Mood = 0
   let moodSince = -Infinity
+  // Averages over the last seconds. They start out as if a beat had been running, so that the first
+  // bars of a song are not taken for something new.
+  let bassSlow = 0.3
+  let levelSlow = 1
+  let loudestBeforeBeat = Infinity
+  let audibleMs = 0
+  let quietMs = 0
+  let gapAt = -Infinity
+  let lastDropClock = -Infinity
+  let drops = 0
 
   function settleMood(): void {
-    if (clock - moodSince < en.dwellMs) return
+    const held = clock - moodSince
     let next = mood
-    if (mood < 2 && energy > en.up[mood]) next = (mood + 1) as Mood
-    else if (mood > 0 && energy < en.down[mood - 1]) next = (mood - 1) as Mood
+    if (mood < 2 && energy > en.up[mood] && held >= en.dwellUpMs) next = (mood + 1) as Mood
+    else if (mood > 0 && energy < en.down[mood - 1] && held >= en.dwellDownMs) next = (mood - 1) as Mood
     if (next !== mood) {
       mood = next
       moodSince = clock
@@ -149,9 +189,16 @@ export function createStage(tuning = TUNING): Stage {
 
       if (rms < tuning.gate) {
         silentMs += ms
+        bassSlow -= bassSlow * k(drop.bassSlowMs)
       } else {
         const snap = silentMs >= gain.snapAfterMs
         silentMs = 0
+        audibleMs = snap ? ms : audibleMs + ms
+        if (snap) {
+          bassSlow = 0.3
+          levelSlow = 1
+        }
+        const loudest = ref[0]
         for (let i = 0; i < 5; i++) {
           const value = frame[i + 1]
           const next = snap ? value : ref[i] + (value - ref[i]) * k(value > ref[i] ? gain.attackMs : gain.releaseMs)
@@ -171,6 +218,7 @@ export function createStage(tuning = TUNING): Stage {
         if (due && (kick || hit)) {
           const strength = kick ? clamp01((b - bassMean) / Math.max(bassMean, 0.05) / 2) : beat.broadStrength * clamp01((a - allMean) / Math.max(allMean, 0.05) / 2)
           lastBeatClock = clock
+          loudestBeforeBeat = loudest
           beatAt = nowMs
           beatStrength = 0.5 + 0.5 * strength
           beats++
@@ -184,6 +232,7 @@ export function createStage(tuning = TUNING): Stage {
         allDev += (Math.abs(a - allMean) - allDev) * kw
         bassPast = [bassPast[1], b]
         allPast = [allPast[1], a]
+        bassSlow += (Math.min(b, 1.5) - bassSlow) * k(drop.bassSlowMs)
 
         // Music with a lot going on is bright: cymbals, hi-hats, distortion. A quiet passage is not.
         bright = clamp01((db(frame[5] / rms) + 32) / 20)
@@ -193,6 +242,32 @@ export function createStage(tuning = TUNING): Stage {
       bass = follow(bass, x[1], envelope.bass)
       mid = follow(mid, (x[2] + x[3]) / 2, envelope.mid)
       high = follow(high, x[4], envelope.high)
+
+      levelSlow += (level - levelSlow) * k(drop.levelSlowMs)
+      // A gap is a moment of near silence that has just ended.
+      if (x[0] < drop.gapLevel) quietMs += ms
+      else {
+        if (quietMs >= drop.gapMs) gapAt = clock
+        quietMs = 0
+      }
+      const armed = clock - lastBeatClock <= drop.armedMs && clock - lastDropClock >= drop.apartMs && audibleMs >= drop.settleMs
+      if (armed && bass > drop.bass) {
+        const bassBack = bassSlow < drop.bassAbsent
+        const louder = level > drop.levelHigh && level - levelSlow > drop.levelJump
+        const surge = rms > drop.surge * loudestBeforeBeat
+        const afterGap = clock - gapAt <= drop.gapWithinMs && beatStrength >= drop.gapStrength
+        if (bassBack || louder || surge || afterGap) {
+          drops++
+          lastDropClock = clock
+          // What the energy is made of takes seconds to build up; a drop does not wait for that.
+          energy = Math.max(energy, drop.energy)
+          rate = Math.max(rate, en.fullRate)
+          levelAverage = Math.max(levelAverage, level)
+          brightness = Math.max(brightness, bright)
+          mood = 2
+          moodSince = clock
+        }
+      }
 
       const ka = k(en.averageMs)
       levelAverage += (level - levelAverage) * ka
@@ -233,6 +308,7 @@ export function createStage(tuning = TUNING): Stage {
         high,
         beat: age >= 0 ? beatStrength * Math.exp(-age / beat.decayMs) : 0,
         beats,
+        drops,
         energy,
         mood
       }
@@ -251,6 +327,11 @@ export function createStage(tuning = TUNING): Stage {
       beatStrength = rate = levelAverage = brightness = energy = 0
       mood = 0
       moodSince = -Infinity
+      bassSlow = 0.3
+      levelSlow = 1
+      loudestBeforeBeat = Infinity
+      audibleMs = quietMs = 0
+      gapAt = lastDropClock = -Infinity
     }
   }
 }

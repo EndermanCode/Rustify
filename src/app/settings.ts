@@ -18,8 +18,8 @@ export interface Settings {
   sidePanel: 'off' | 'queue' | 'lyrics' | 'cover'
   /** Show a track's looping video clip on the screen in Now Playing, in place of the cover. */
   showClip: boolean
-  /** How much the lights in Now Playing do: stand still, follow the music with restraint, or everything. */
-  lightShow: Show
+  /** How much the lights in Now Playing do: nothing, follow the music with restraint, or everything. */
+  lightShow: Exclude<Show, 'still'>
   /** How clear the glass surfaces are: 0 is the frosted default, 1 is nearly clear glass. */
   glass: number
   /** Closing the window keeps the music playing; the tray icon brings the window back. */

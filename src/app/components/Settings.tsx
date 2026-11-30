@@ -248,7 +248,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
           <Group title="Bühne">
             <Segmented
               label="Lichtshow"
-              hint="Die Lichter in Now Playing folgen dem, was der Computer abspielt. Dafür wird nur gemessen, wie laut es ist; nichts wird aufgezeichnet."
+              hint="Die Scheinwerfer in Now Playing folgen dem, was der Computer abspielt. Dafür wird nur gemessen, wie laut es ist; nichts wird aufgezeichnet. Aus: Die Scheinwerfer bleiben dunkel."
               value={settings.lightShow}
               options={[
                 ['off', 'Aus'],

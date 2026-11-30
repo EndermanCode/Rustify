@@ -161,7 +161,7 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
         {settings.showClock && <Clock />}
         <LyricsView lyrics={state.djSpeaking ? null : lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} position={position} none={state.djSpeaking ? 'DJ Ben spricht gerade.' : undefined} />
       </div>
-      <StageLights />
+      {settings.lightShow !== 'off' && <StageLights />}
     </div>
   )
 }

@@ -9,8 +9,11 @@ import { watchShow } from './show'
 
 /** Edge of one LED of the wall, in CSS pixels. */
 const CELL_PX = 9
-const MOVING_MS = 90
+/** How often the wall is repainted: often enough to look like video while it moves, rarely while it stands. */
+const MOVING_MS = 33
 const STILL_MS = 600
+/** How much of the wall one repaint replaces; the rest is what was there, so pictures fade into each other. */
+const BLEND = 0.12
 
 interface BackdropProps {
   cover: string | null
@@ -59,7 +62,7 @@ export function LedBackdrop({ cover, video, moving }: BackdropProps) {
       const clip = video.current && video.current.readyState >= 2 ? video.current : null
       const source = clip ?? image.current
       // Each pass only partly covers the one before, so a new picture fades in over the old.
-      ctx.globalAlpha = moving ? 0.3 : 1
+      ctx.globalAlpha = moving ? BLEND : 1
       if (!source) {
         ctx.fillStyle = '#000'
         ctx.fillRect(0, 0, cols, rows)

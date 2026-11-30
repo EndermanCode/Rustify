@@ -8,7 +8,7 @@ const PALETTE: Rgb[] = [
   { r: 40, g: 255, b: 40 },
   { r: 40, g: 40, b: 255 }
 ]
-const signal = (patch: Partial<StageSignal> = {}): StageSignal => ({ live: true, level: 0.7, bass: 0.3, mid: 0.4, high: 0.4, beat: 0, beats: 0, energy: 0.5, mood: 1, ...patch })
+const signal = (patch: Partial<StageSignal> = {}): StageSignal => ({ live: true, level: 0.7, bass: 0.3, mid: 0.4, high: 0.4, beat: 0, beats: 0, drops: 0, energy: 0.5, mood: 1, ...patch })
 const input = (patch: Partial<RigInput> = {}): RigInput => ({ signal: signal(), playing: true, speaking: false, show: 'full', palette: PALETTE, ...patch })
 
 const FRAME_MS = 16
@@ -67,16 +67,28 @@ describe('createRig', () => {
     expect(lit(run(createRig(), input({ show: 'subtle', signal: signal({ mood: 2 }) }), 3000))).toBe(6)
   })
 
-  it('stands still when the show is off, whatever the music does', () => {
+  it('stands still for someone who asked for less motion, whatever the music does', () => {
     const rig = createRig()
-    const a = run(rig, input({ show: 'off', signal: signal({ mood: 2, beats: 3, beat: 1 }) }), 3000)
+    const a = run(rig, input({ show: 'still', signal: signal({ mood: 2, beats: 3, beat: 1 }) }), 3000)
     const before = { beams: Array.from(a.beams), drift: a.drift, wash: a.wash }
     rig.cue()
-    const b = run(rig, input({ show: 'off', signal: signal({ mood: 0, beats: 40, beat: 1, level: 1, bass: 1 }) }), 3000)
+    const b = run(rig, input({ show: 'still', signal: signal({ mood: 0, beats: 40, drops: 2, beat: 1, level: 1, bass: 1 }) }), 3000)
     expect(lit(b)).toBe(2)
     expect(b.drift).toBe(before.drift)
     expect(b.wash).toBeCloseTo(before.wash, 4)
     Array.from(b.beams).forEach((value, i) => expect(value).toBeCloseTo(before.beams[i], 4))
+  })
+
+  it('is dark when the show is off', () => {
+    const rig = createRig()
+    run(rig, input({ signal: signal({ mood: 2 }) }), 2000)
+    for (const playing of [true, false]) {
+      const frame = run(rig, input({ show: 'off', playing, signal: signal({ mood: 2, beats: 9, drops: 1, beat: 1 }) }), 4000)
+      expect(Math.max(...brightness(frame))).toBeLessThan(0.01)
+      expect(frame.wash).toBeLessThan(0.01)
+      expect(frame.floor).toBeLessThan(0.01)
+      expect(frame.house).toBeLessThan(0.01)
+    }
   })
 
   it('treats music it cannot hear as a quiet passage', () => {
@@ -94,6 +106,35 @@ describe('createRig', () => {
     expect(Math.max(...turned)).toBeGreaterThan(0.02)
   })
 
+  it('jumps brighter on a beat, within a few frames', () => {
+    const rig = createRig()
+    const before = light(run(rig, input({ signal: signal({ mood: 2 }) }), 2000))
+    const after = light(run(rig, input({ signal: signal({ mood: 2, beats: 1, beat: 1 }) }), 50))
+    expect(after).toBeGreaterThan(before * 1.2)
+    // And is back where it was before the next beat is due.
+    expect(light(run(rig, input({ signal: signal({ mood: 2, beats: 1 }) }), 450))).toBeCloseTo(before, 0)
+  })
+
+  it('answers a drop with every lamp, thrown wide open', () => {
+    const rig = createRig()
+    const calm = run(rig, input({ signal: signal({ mood: 0 }) }), 3000)
+    expect(lit(calm)).toBe(2)
+    const before = light(calm)
+    const burst = run(rig, input({ signal: signal({ mood: 2, beats: 1, drops: 1, beat: 1 }) }), 300)
+    expect(lit(burst)).toBe(FIXTURES)
+    expect(light(burst)).toBeGreaterThan(before * 3)
+    // The outermost lamps point far out to their sides.
+    expect(burst.beams[1]).toBeLessThan(-0.4)
+    expect(burst.beams[(FIXTURES - 1) * 4 + 1]).toBeGreaterThan(0.4)
+  })
+
+  it('keeps to its few lamps on a drop when asked for a restrained show', () => {
+    const rig = createRig()
+    run(rig, input({ show: 'subtle', signal: signal({ mood: 0 }) }), 3000)
+    const burst = run(rig, input({ show: 'subtle', signal: signal({ mood: 2, beats: 1, drops: 1, beat: 1 }) }), 600)
+    expect(lit(burst)).toBeLessThanOrEqual(6)
+  })
+
   it('dips the lights for a new song and brings them back', () => {
     const rig = createRig()
     const what = input({ signal: signal({ mood: 2 }) })
@@ -106,29 +147,29 @@ describe('createRig', () => {
     expect(light(run(rig, what, 1200))).toBeCloseTo(before, 1)
   })
 
-  it('does not flicker, even when beats come ten times a second', () => {
+  it('flashes no more than three times a second, even when beats come ten times a second', () => {
     const rig = createRig()
-    let beats = 0
     const trace: number[] = []
     for (let t = 0; t < 12_000; t += FRAME_MS) {
       const on = Math.floor(t / 50) % 2 === 0
-      beats = Math.floor(t / 100)
-      const frame = rig.step(input({ signal: signal({ mood: 2, beats, beat: on ? 1 : 0, level: on ? 1 : 0.4, bass: on ? 1 : 0 }) }), FRAME_MS)
+      const frame = rig.step(input({ signal: signal({ mood: 2, beats: Math.floor(t / 100), beat: on ? 1 : 0, level: on ? 1 : 0.4, bass: on ? 1 : 0 }) }), FRAME_MS)
       if (t >= 2000) trace.push(light(frame))
     }
-    // A reversal is a turn from brighter to darker or back after a swing of more than a tenth.
-    let reversals = 0
+    // A flash is a swing of more than a tenth up and back down again: two turns.
+    let turns = 0
     let extreme = trace[0]
     let rising = true
     for (const value of trace) {
       if (rising ? value > extreme : value < extreme) extreme = value
       else if (Math.abs(value - extreme) > 0.1 * extreme) {
-        reversals++
+        turns++
         rising = !rising
         extreme = value
       }
     }
-    expect(reversals / 10).toBeLessThanOrEqual(3)
+    const flashesPerSecond = turns / 2 / 10
+    expect(flashesPerSecond).toBeGreaterThan(1)
+    expect(flashesPerSecond).toBeLessThanOrEqual(3)
   })
 
   it('keeps the screen within a narrow range while music plays', () => {

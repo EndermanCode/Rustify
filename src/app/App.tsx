@@ -214,12 +214,12 @@ function Shell() {
   }, [cover, settings.accentFromCover])
 
   // What the lights go by. Someone who asked for less motion gets them standing still.
-  const show = REDUCED_MOTION.matches ? 'off' : settings.lightShow
+  const show = settings.lightShow !== 'off' && REDUCED_MOTION.matches ? 'still' : settings.lightShow
   const playing = state?.isPlaying ?? false
   const speaking = state?.djSpeaking ?? false
   useEffect(() => setScene({ playing, speaking, show }), [playing, speaking, show])
   // Only music playing on this computer can be heard; what a phone plays cannot.
-  const audible = playing && (state?.activeHere ?? false) && show !== 'off'
+  const audible = playing && (state?.activeHere ?? false) && show !== 'off' && show !== 'still'
   useEffect(() => setListening(audible), [audible])
   const trackUri = track?.uri
   useEffect(() => cue(), [trackUri])
