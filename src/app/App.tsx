@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { engine } from '../platform/engine'
 import { rememberedLibrary } from './cache'
 import { Background } from './components/Background'
@@ -17,6 +17,7 @@ import { getSettings, useSettings } from './settings'
 import { cue, setPalette, setScene } from './stage/show'
 import { setListening } from './stage/signal'
 import { applyAccent, paletteOf } from './theme/accent'
+import { useUpdate } from './update'
 import { ArtistView, LibraryView, ListView, SearchView } from './views/Browse'
 import { MiniPlayer } from './views/MiniPlayer'
 import { NowPlaying } from './views/NowPlaying'
@@ -127,50 +128,6 @@ const routeKey = (route: Route): string => route.view + ('uri' in route ? route.
 
 /** Switches for looking at a particular state in the browser preview, e.g. `?browse`. */
 const PREVIEW = new URLSearchParams(location.search)
-
-const UPDATE_FIRST_CHECK_MS = 8000
-const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000
-
-/** Looks for a newer version of the app shortly after the start and then a few times a day. */
-function useUpdate(): { version: string | null; installing: boolean; install(): void; later(): void } {
-  const { notify } = usePlayer()
-  const [version, setVersion] = useState<string | null>(null)
-  const [installing, setInstalling] = useState(false)
-  // "Later" holds until the app is started the next time.
-  const [dismissed, setDismissed] = useState(false)
-  const dev = useSettings().updateChannel === 'dev'
-  const started = useRef(false)
-
-  useEffect(() => {
-    let stale = false
-    // Not being able to look is nothing the user needs to hear about.
-    const check = (): void => void engine.shell.checkUpdate(dev).then((found) => !stale && setVersion(found), () => {})
-    // The start has more urgent things to do; a change of the channel is answered at once.
-    const first = setTimeout(check, started.current ? 0 : UPDATE_FIRST_CHECK_MS)
-    started.current = true
-    const again = setInterval(check, UPDATE_CHECK_EVERY_MS)
-    return () => {
-      stale = true
-      clearTimeout(first)
-      clearInterval(again)
-    }
-  }, [dev])
-
-  return {
-    version: dismissed ? null : version,
-    installing,
-    install() {
-      if (!version || installing) return
-      setInstalling(true)
-      // On success the app quits, so only a failure ever comes back.
-      engine.shell.installUpdate(version).catch(() => {
-        setInstalling(false)
-        notify('Das Update konnte nicht installiert werden. Versuche es später noch einmal.')
-      })
-    },
-    later: () => setDismissed(true)
-  }
-}
 
 function Shell() {
   const { status, state, run, toggle, toast } = usePlayer()
@@ -405,10 +362,10 @@ function Shell() {
             </button>
           </div>
         )}
-        {update.version && (
+        {update.offered && (
           <div className="alert is-update material-thick" role="status">
             <div>
-              <strong>Rustify {update.version} ist da</strong>
+              <strong>Rustify {update.offered} ist da</strong>
               <p>{update.installing ? 'Das Update wird geladen. Die App startet gleich neu …' : 'Jetzt aktualisieren? Die App installiert das Update selbst und startet danach neu.'}</p>
             </div>
             {update.installing ? (
@@ -428,7 +385,7 @@ function Shell() {
         {state && track && <TransportBar state={state} position={position} onExpand={() => setNowPlaying((v) => !v)} />}
       </div>
 
-      {settingsPanel.value && <Settings closing={settingsPanel.closing} onClose={() => setSettingsOpen(false)} />}
+      {settingsPanel.value && <Settings closing={settingsPanel.closing} update={update} onClose={() => setSettingsOpen(false)} />}
     </NavContext.Provider>
   )
 }

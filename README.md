@@ -33,7 +33,7 @@ macOS und Linux werden nicht unterstützt.
 3. Das Setup ist nicht signiert, deshalb warnt Windows SmartScreen beim ersten Start. Mit **Weitere Informationen → Trotzdem ausführen** geht es weiter.
 4. Öffne „Rustify“ über das Startmenü und melde dich mit deinem Spotify-Konto an.
 
-**Aktualisieren:** Die App sucht selbst nach neuen Versionen und fragt dich, ob sie aktualisieren soll. Sagst du ja, installiert sie das Update im Hintergrund und startet neu.
+**Aktualisieren:** Die App sucht selbst nach neuen Versionen und fragt dich, ob sie aktualisieren soll. Sagst du ja, installiert sie das Update im Hintergrund und startet neu. Unter *Einstellungen → App* kannst du auch von Hand suchen lassen und siehst, welche Version du hast.
 
 **Deinstallieren:** über *Einstellungen → Apps* in Windows.
 

@@ -2149,7 +2149,19 @@ img {
 .setting-actions {
   flex: none;
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+
+/* In a row of settings the filled button is no taller than the plain ones beside it. */
+.setting-actions .primary {
+  min-height: 32px;
+  padding: 0 15px;
+  font-size: 0.8125rem;
+}
+
+.setting-actions .spinner {
+  margin: 7px 10px;
 }
 
 .switch {

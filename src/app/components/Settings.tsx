@@ -9,6 +9,7 @@ import { Clock } from './Clock'
 import { Equalizer } from './lists'
 import { applyGlass, backgroundFromFile, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
 import { Slider } from './Slider'
+import type { Update } from '../update'
 import { currentSignal, useStageSignal } from '../stage/signal'
 
 function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange(value: boolean): void; label: string; hint?: string }) {
@@ -112,7 +113,44 @@ const SHORTCUTS: [string, string][] = [
   ['Strg + ,', 'Einstellungen']
 ]
 
-export function Settings({ closing, onClose }: { closing?: boolean; onClose(): void }) {
+/** The installed version, whether a newer one is out, and the means to look for one and install it. */
+function UpdateRow({ version, update }: { version: string; update: Update }) {
+  const busy = update.installing || update.search === 'searching'
+  const text = update.installing
+    ? 'Das Update wird geladen. Die App startet gleich neu …'
+    : update.search === 'searching'
+      ? 'Suche nach einer neueren Version …'
+      : update.found
+        ? `Version ${update.found} ist da.`
+        : update.search === 'current'
+          ? 'Du hast die neueste Version.'
+          : update.search === 'failed'
+            ? 'Die Suche hat nicht geklappt. Besteht eine Internetverbindung?'
+            : 'Die App sucht auch von selbst nach neuen Versionen.'
+  return (
+    <div className="setting">
+      <span className="setting-text">
+        {version ? `Rustify ${version}` : 'Rustify'}
+        <small role="status">{text}</small>
+      </span>
+      <span className="setting-actions">
+        {busy ? (
+          <span className="spinner" />
+        ) : update.found ? (
+          <button type="button" className="primary" onClick={update.install}>
+            Aktualisieren
+          </button>
+        ) : (
+          <button type="button" className="pill-btn" onClick={update.look}>
+            Nach Updates suchen
+          </button>
+        )}
+      </span>
+    </div>
+  )
+}
+
+export function Settings({ closing, update, onClose }: { closing?: boolean; update: Update; onClose(): void }) {
   const settings = useSettings()
   const { sleep, setSleep, run, notify } = usePlayer()
   const panel = useRef<HTMLDivElement>(null)
@@ -306,6 +344,7 @@ export function Settings({ closing, onClose }: { closing?: boolean; onClose(): v
               ]}
               onChange={(updateChannel) => set({ updateChannel })}
             />
+            <UpdateRow version={version} update={update} />
           </Group>
 
           <Group title="Konto">
