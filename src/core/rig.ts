@@ -49,7 +49,7 @@ const SPEED = [0.22, 0.5, 0.9]
 const KICK = [0.1, 0.3, 0.5]
 /** How far a beat tips each lamp, alternately to one side and the other, before it swings back. */
 const NOD = [0.04, 0.09, 0.14]
-const BRIGHTNESS = [0.55, 0.75, 0.95]
+const BRIGHTNESS = [0.7, 0.8, 0.95]
 const WASH = [0.18, 0.34, 0.55]
 const FLOOR = [0.15, 0.3, 0.45]
 /** Which lamps are on, per mood. A quiet passage has two spots and a faint pair between them. */
@@ -155,7 +155,7 @@ export function createRig(): Rig {
         const u = beams[i * 4]
         let angle: number
         if (!playing) angle = 0.1 * u
-        else if (speaking) angle = -0.5 * u
+        else if (speaking) angle = -1.3 * u
         else if (mood === 0) angle = 0.16 * u + 0.12 * Math.sin(phase * 0.7 + i * 1.7)
         else if (look % 4 === 0) angle = u * (0.25 + 0.2 * (1 + Math.sin(phase)))
         else if (look % 4 === 1) angle = -u * (0.15 + 0.25 * (1 + Math.sin(phase)))

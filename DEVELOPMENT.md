@@ -1,6 +1,6 @@
 # Rustify – Entwicklung
 
-Eigener Desktop-Player für Spotify im Glas-Look: Now-Playing-Ansicht mit Uhr, Cover, Queue und synchronen Lyrics, dazu Suche, Bibliothek, Playlists, Alben und Künstlerseiten.
+Eigener Desktop-Player für Spotify, der sich wie ein Konzert anfühlen soll: Now Playing ist eine Bühne mit LED-Leinwand, Setlist, synchronen Lyrics und einer Lichtshow, die der Musik folgt. Dazu Suche, Bibliothek, Playlists, Alben und Künstlerseiten.
 
 Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne Client-ID.
 
@@ -8,7 +8,8 @@ Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne
 
 ## Funktionen
 
-- **Now Playing** als Blatt, das aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt: Uhr, Cover, Warteschlange, synchrone Lyrics
+- **Now Playing** als Bühne, die aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt: Cover oder Clip auf einer LED-Leinwand, Lyrics, Setlist, Uhr
+- **Lichtshow**, die dem echten Ton folgt (Beat, Lautstärke, wie viel gerade los ist), in den Farben des Covers; „Dezent“ und „Aus“ in den Einstellungen
 - Suche, Bibliothek, Playlists, Alben, Künstlerseiten, mit Zurück/Vor und Kontextmenü pro Titel
 - Lange Listen laden beim Scrollen nach
 - Geräteauswahl (Spotify Connect), Lautstärke, Zufall, Wiederholen
@@ -28,6 +29,17 @@ Die App ist eine Tauri-2-Anwendung (Rust) mit zwei Fenstern:
 - **Engine-Fenster (unsichtbar):** Spotifys offizieller Web-Player `open.spotify.com` in Microsofts WebView2. Er übernimmt Login, Kopierschutz und Ton und wird nur zum Anmelden sichtbar.
 
 Ein in das Engine-Fenster eingefügtes Skript beobachtet den Datenverkehr der Seite und spricht dieselben internen Schnittstellen an wie sie: den geteilten Wiedergabe-Status (inklusive Queue), die GraphQL-Abfragen für Suche und Bibliothek, die Player-Befehle und die Lyrics. Beide Fenster tauschen sich über Tauri-Events aus.
+
+### Die Lichtshow
+
+Der Ton ist kopiergeschützt und lässt sich im Engine-Fenster nicht abgreifen, und Spotifys Titel-Analysen liegen hinter der öffentlichen Web-API, die hier tabu ist. Die App hört deshalb mit, was Windows über das Standard-Ausgabegerät abspielt (WASAPI-Loopback):
+
+1. **Rust** (`src-tauri/loopback`): ein eigener Thread liest den Ton, legt ihn durch eine Filterbank und meldet 50-mal pro Sekunde, wie laut es ist – insgesamt und in vier Bändern. Nur diese sechs Zahlen verlassen den Thread. Er läuft nur, solange hier Musik spielt, die Lichtshow an ist und das Fenster gezeichnet wird.
+2. **`src/core/stage.ts`** macht daraus Pegel, Beats und eine Stimmung in drei Stufen, unabhängig von der eingestellten Lautstärke. Alle Schwellen stehen in `TUNING`.
+3. **`src/core/rig.ts`** ist das Lichtpult: welche Scheinwerfer an sind, wohin sie zeigen, in welcher Farbe. Ein Beat bewegt die Scheinwerfer; die Helligkeit folgt langsam und nur wenig. Geflacker ist damit ausgeschlossen, auch bei sehr schneller Musik – ein Test hält das fest.
+4. **`src/app/stage`** zeichnet: die Strahler als ein WebGL-Bild über der Bühne (`lights.ts`, `shader.ts`), die Leinwand aus groben LED-Pixeln (`LedWall.tsx`). Ohne WebGL oder bei zu langsamer Grafik bleibt ein stehendes Bild aus Verläufen.
+
+Kommt kein Ton an (anderes Gerät, kein Ausgabegerät, Fehler beim Mithören), läuft eine ruhige Show ohne Musik; die Wiedergabe hängt nie davon ab.
 
 Das ist **inoffiziell**: von Spotifys Bedingungen nicht gedeckt und kann nach Änderungen bei Spotify brechen. Gedacht für den Eigengebrauch.
 
@@ -54,8 +66,13 @@ npm run dev
 | `npm run build` | Installer bauen (NSIS-Setup, siehe unten) |
 | `npm run typecheck` | TypeScript prüfen |
 | `npm test` | Unit-Tests (Vitest) |
+| `cargo test -p rustify-loopback` | Tests der Filterbank, in `src-tauri`; läuft auf jedem System |
 
-Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings`, `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren).
+Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings`, `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`.
+
+Im Browser kommt der Ton für die Lichtshow aus einem ausgedachten Lied, das abwechselnd ruhig und laut ist. `?energy=calm` und `?energy=loud` halten es in einem der beiden Zustände, `?noaudio` liefert gar kein Signal.
+
+Das Mithören selbst gibt es nur unter Windows. Sein Code lässt sich aber überall auf Typfehler prüfen: `cargo check -p rustify-loopback --target x86_64-pc-windows-msvc` (in `src-tauri`, mit `CARGO_TARGET_DIR` auf einen eigenen Ordner, weil der eingetragene ein Windows-Pfad ist).
 
 ## Installer
 
@@ -71,18 +88,20 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src/core` | Reine Logik mit Tests: Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Akzentfarbe |
+| `src/core` | Reine Logik mit Tests: Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Farben aus dem Cover, Deutung des Tons (`stage.ts`), Lichtpult (`rig.ts`) |
 | `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists (`mutations.ts`), Diagnoselauf (`selftest.ts`) |
-| `src/platform` | Verbindung der Oberfläche zur Engine, plus Beispiel-Engine für den Browser |
+| `src/platform` | Verbindung der Oberfläche zur Engine und zum Mithören, plus Beispiel-Engine und Beispiel-Ton für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles |
+| `src/app/stage` | Die Bühne: Signal pro Frame (`signal.ts`), laufende Show (`show.ts`), Strahler, Leinwand |
 | `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen |
+| `src-tauri/loopback` | Eigenes Crate: Mithören des Ausgabegeräts und Filterbank, ohne Abhängigkeit von Tauri |
 | `reference/spike` | Testskripte aus der Machbarkeitsprüfung |
 
 Der Build-Ordner von Rust liegt bewusst außerhalb des Projekts (`src-tauri/.cargo/config.toml`), damit Nextcloud nicht mehrere GB synchronisiert.
 
 ## Diagnose
 
-`RUSTIFY_SELFTEST=1` lässt die Engine nach dem Start einen Prüflauf gegen den echten Player fahren. `RUSTIFY_PROBE=1` startet nichts, sondern schreibt 15 s nach dem Start einmal auf, wie der Wiedergabe-Status gerade aussieht (nur Feldnamen und Statuscodes). Ergebnisse und Fehler der Engine stehen in `%LOCALAPPDATA%\local.spotifyreskin.app\logs\engine.log` (ohne Token).
+`RUSTIFY_SELFTEST=1` lässt die Engine nach dem Start einen Prüflauf gegen den echten Player fahren. `RUSTIFY_PROBE=1` startet nichts, sondern schreibt 15 s nach dem Start einmal auf, wie der Wiedergabe-Status gerade aussieht (nur Feldnamen und Statuscodes). Ergebnisse und Fehler der Engine stehen in `%LOCALAPPDATA%\local.spotifyreskin.app\logs\engine.log` (ohne Token). Dort meldet sich auch das Mithören für die Lichtshow, mit `[audio]` am Zeilenanfang: Format des Ausgabegeräts, Gerätewechsel, Fehler.
 
 ## Bekannte Probleme
 
@@ -91,4 +110,5 @@ Der Build-Ordner von Rust liegt bewusst außerhalb des Projekts (`src-tauri/.car
   - Nach zwei verweigerten Lizenzen in Folge pausiert die Engine, statt Titel um Titel zu überspringen, und die Oberfläche bietet „Neu anmelden“ an. Das verwirft die Sitzung (Cookies, Speicher, Gerätekennung); eine frische Sitzung hat die Sperre bisher jedes Mal aufgehoben.
   - Spulen und Weiterschalten laufen über die Wege, die Spotifys Seite selbst benutzt (ihre Knöpfe und Medientasten-Handler).
 - Das Update (`src-tauri/src/update.rs`) lädt das Setup des neuesten GitHub-Releases und startet es still. Das Setup ist nicht signiert und wird nur über HTTPS und seine Größe geprüft.
+- **Lichtshow:** Sie folgt allem, was der PC ausgibt, nicht nur der Musik aus der App. Über Bluetooth sind die Lichter dem Ton rund 0,2 s voraus, weil das Mithören vor dem Funkweg ansetzt. Die Schwellen in `TUNING` (`src/core/stage.ts`) sind Startwerte und an echter Musik noch abzustimmen.
 - Nur Windows: auf macOS und Linux bringt die System-Webview den nötigen Kopierschutz nicht mit.

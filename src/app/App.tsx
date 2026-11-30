@@ -8,12 +8,15 @@ import { MenuProvider } from './components/Menu'
 import { Settings } from './components/Settings'
 import { TitleBar } from './components/TitleBar'
 import { TransportBar } from './components/TransportBar'
+import { REDUCED_MOTION } from './motion'
 import { NavContext, routeForUri, sameRoute, type Nav, type Route } from './nav'
 import { PlayerProvider, useEngineData, usePlayer, usePosition } from './player'
 import { usePresence } from './presence'
 import { freshLogin } from './session'
 import { getSettings, useSettings } from './settings'
-import { accentOf, applyAccent } from './theme/accent'
+import { cue, setPalette, setScene } from './stage/show'
+import { setListening } from './stage/signal'
+import { applyAccent, paletteOf } from './theme/accent'
 import { ArtistView, LibraryView, ListView, SearchView } from './views/Browse'
 import { MiniPlayer } from './views/MiniPlayer'
 import { NowPlaying } from './views/NowPlaying'
@@ -125,9 +128,6 @@ const routeKey = (route: Route): string => route.view + ('uri' in route ? route.
 /** Switches for looking at a particular state in the browser preview, e.g. `?browse`. */
 const PREVIEW = new URLSearchParams(location.search)
 
-/** Someone who asked for less motion keeps the still cover. */
-const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)')
-
 const UPDATE_FIRST_CHECK_MS = 8000
 const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000
 
@@ -229,25 +229,43 @@ function Shell() {
     else delete document.documentElement.dataset.panel
   }, [sidePanel])
 
-  // The track's looping video clip, where it has one. A clip that will not play is given up on.
+  // The track's looping video clip, where it has one. Someone who asked for less motion keeps the still
+  // cover, and a clip that will not play is given up on.
   const wantsClip = settings.showClip && loggedIn && !mini && !REDUCED_MOTION.matches
   const clipAnswer = useEngineData(wantsClip && track && !state?.djSpeaking ? `clip:${track.uri}` : null, (api) => api.clip(track!.uri))
   const [brokenClip, setBrokenClip] = useState<string | null>(null)
   const clipUrl = wantsClip && track && !state?.djSpeaking && clipAnswer.status === 'ready' ? clipAnswer.data : null
   const clip = clipUrl !== brokenClip ? clipUrl : null
 
+  // The cover's colours: the main one tints the interface, if wanted; all of them light the stage.
   const cover = track?.cover ?? null
   useEffect(() => {
     let stale = false
-    if (!cover || !settings.accentFromCover) {
+    if (!cover) {
       applyAccent(null)
+      setPalette([])
       return
     }
-    void accentOf(cover).then((rgb) => !stale && applyAccent(rgb))
+    void paletteOf(cover).then((palette) => {
+      if (stale) return
+      applyAccent(settings.accentFromCover ? (palette?.[0] ?? null) : null)
+      setPalette(palette ?? [])
+    })
     return () => {
       stale = true
     }
   }, [cover, settings.accentFromCover])
+
+  // What the lights go by. Someone who asked for less motion gets them standing still.
+  const show = REDUCED_MOTION.matches ? 'off' : settings.lightShow
+  const playing = state?.isPlaying ?? false
+  const speaking = state?.djSpeaking ?? false
+  useEffect(() => setScene({ playing, speaking, show }), [playing, speaking, show])
+  // Only music playing on this computer can be heard; what a phone plays cannot.
+  const audible = playing && (state?.activeHere ?? false) && show !== 'off'
+  useEffect(() => setListening(audible), [audible])
+  const trackUri = track?.uri
+  useEffect(() => cue(), [trackUri])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -298,8 +316,7 @@ function Shell() {
     }
   })
 
-  // Behind the browsing views the backdrop stays still; the clip runs only behind Now Playing.
-  const background = <Background cover={cover} image={settings.background} clip={sheetOpen && settings.clipBackdrop ? clip : null} playing={state?.isPlaying} />
+  const background = <Background cover={cover} image={settings.background} />
 
   if (mini) {
     return (

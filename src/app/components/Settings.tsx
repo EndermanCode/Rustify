@@ -2,11 +2,14 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { engine } from '../../platform/engine'
+import { REDUCED_MOTION } from '../motion'
 import { usePlayer, type SleepTimer } from '../player'
 import { freshLogin } from '../session'
 import { Clock } from './Clock'
+import { Equalizer } from './lists'
 import { applyGlass, backgroundFromFile, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
 import { Slider } from './Slider'
+import { currentSignal, useStageSignal } from '../stage/signal'
 
 function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange(value: boolean): void; label: string; hint?: string }) {
   return (
@@ -53,6 +56,37 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
       <h3>{title}</h3>
       <div className="setting-list">{children}</div>
     </section>
+  )
+}
+
+/** Says whether the lights have music to follow right now, and if not, why not. */
+function SignalStatus() {
+  const { state } = usePlayer()
+  const [live, setLive] = useState(() => currentSignal().live)
+  const shown = useRef(live)
+  useStageSignal((signal) => {
+    if (signal.live === shown.current) return
+    shown.current = signal.live
+    setLive(signal.live)
+  })
+  const playing = state?.isPlaying ?? false
+  const text = REDUCED_MOTION.matches
+    ? 'Die Lichter stehen still, weil in Windows die Animationen ausgeschaltet sind.'
+    : !playing
+      ? 'Sobald Musik läuft, folgen ihr die Lichter.'
+      : !state?.activeHere
+        ? 'Die Musik läuft auf einem anderen Gerät und ist hier nicht zu hören. Die Lichter laufen ohne sie.'
+        : live
+          ? 'Die Lichter folgen der Musik.'
+          : 'Es kommt kein Ton an. Die Lichter laufen ohne Musik.'
+  return (
+    <div className="setting" role="status">
+      <span className="setting-text">
+        Signal
+        <small>{text}</small>
+      </span>
+      <Equalizer paused={!playing || !live} />
+    </div>
   )
 }
 
@@ -170,21 +204,23 @@ export function Settings({ closing, onClose }: { closing?: boolean; onClose(): v
                 }}
               />
             </div>
-            <Switch
-              label="Video-Clips in Now Playing"
-              hint="Hat ein Titel einen Clip, läuft er statt des Covers."
-              checked={settings.showClip}
-              onChange={(showClip) => set({ showClip })}
-            />
-            {settings.showClip && (
-              <Switch
-                label="Clip auch als Hintergrund"
-                hint="Aus: hinter Now Playing bleibt das weichgezeichnete Cover."
-                checked={settings.clipBackdrop}
-                onChange={(clipBackdrop) => set({ clipBackdrop })}
-              />
-            )}
             <Switch label="Akzentfarbe aus dem Cover" checked={settings.accentFromCover} onChange={(accentFromCover) => set({ accentFromCover })} />
+          </Group>
+
+          <Group title="Bühne">
+            <Segmented
+              label="Lichtshow"
+              hint="Die Lichter in Now Playing folgen dem, was der Computer abspielt. Dafür wird nur gemessen, wie laut es ist; nichts wird aufgezeichnet."
+              value={settings.lightShow}
+              options={[
+                ['off', 'Aus'],
+                ['subtle', 'Dezent'],
+                ['full', 'Voll']
+              ]}
+              onChange={(lightShow) => set({ lightShow })}
+            />
+            {settings.lightShow !== 'off' && <SignalStatus />}
+            <Switch label="Video-Clips auf der Leinwand" hint="Hat ein Titel einen Clip, läuft er statt des Covers." checked={settings.showClip} onChange={(showClip) => set({ showClip })} />
             <Segmented
               label="Lyrics-Größe"
               value={settings.lyricSize}

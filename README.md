@@ -1,6 +1,6 @@
 # Rustify
 
-Ein eigener Desktop-Player für Spotify im Glas-Look – mit großer Now-Playing-Ansicht, synchronen Lyrics, Uhr und Mini-Player.
+Ein eigener Desktop-Player für Spotify, bei dem sich Musikhören wie ein Konzert anfühlt: Now Playing ist eine Bühne mit Leinwand, synchronen Lyrics und einer Lichtshow, die der Musik folgt.
 
 Du meldest dich ganz normal mit deinem Spotify-Konto an. Ein Developer-Konto oder eine Client-ID brauchst du nicht.
 
@@ -8,8 +8,8 @@ Du meldest dich ganz normal mit deinem Spotify-Konto an. Ein Developer-Konto ode
 
 ## Funktionen
 
-- **Now Playing:** Cover, Uhr, Warteschlange und synchrone Lyrics in einer Ansicht, die aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt
-- **Video-Clips:** Hat ein Titel einen Clip, läuft er in Now Playing – auf Wunsch auch als Hintergrund
+- **Now Playing als Bühne:** Cover oder Video-Clip auf einer LED-Leinwand, die Lyrics groß daneben, die Warteschlange als Setlist – in einer Ansicht, die aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt
+- **Lichtshow:** Scheinwerfer in den Farben des Covers folgen der Musik: wenige warme Spots in ruhigen Passagen, die volle Bühne, wenn es laut wird. Ohne Stroboskop; in den Einstellungen dezenter oder ganz aus
 - **Stöbern:** Suche, Bibliothek, Playlists, Alben und Künstlerseiten, mit Zurück/Vor
 - **Playlists pflegen:** Titel per Rechtsklick zu Playlists und Lieblingssongs hinzufügen und wieder entfernen
 - **Spotify Connect:** Wiedergabe auf ein anderes Gerät legen – oder Handy und Desktop-App von hier aus fernsteuern, samt Titel, Cover, Warteschlange und Lyrics
@@ -67,3 +67,7 @@ Die App spricht mit Spotify und fragt außerdem bei GitHub nach, ob es eine neue
 ## Für Entwickler
 
 Aufbau, Build und Diagnose stehen in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+**Die Lichter reagieren nicht auf die Musik.** Die Lichtshow richtet sich nach dem, was dein PC gerade über das Standard-Ausgabegerät abspielt. Unter *Einstellungen → Bühne → Signal* steht, ob Ton ankommt. Läuft die Musik auf einem anderen Gerät (Handy, Lautsprecher über Spotify Connect), ist sie am PC nicht zu hören, und die Lichter laufen ruhig ohne sie. Bei Bluetooth-Kopfhörern können die Lichter dem Ton einen Moment voraus sein.
+
+**Die Lichter reagieren auch auf andere Töne.** Das stimmt: Sie hören alles, was der PC ausgibt, solange in Rustify Musik läuft. Gemessen wird nur die Lautstärke; aufgezeichnet oder gespeichert wird nichts.
