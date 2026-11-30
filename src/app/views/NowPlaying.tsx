@@ -66,17 +66,34 @@ export function LyricsView({ lyrics, position, none }: { lyrics: Lyrics | null |
   )
 }
 
+/**
+ * One entry of the queue. A click on one that is still to come jumps ahead to it; `active` marks the
+ * track that is playing, which has nowhere to jump to.
+ */
 export function QueueRow({ track, active }: { track: Track; active?: boolean }) {
-  const { play } = usePlayer()
+  const { play, skipTo, pending } = usePlayer()
   const menu = useMenu()
   const trackMenu = useTrackMenu()
-  return (
-    <li className={active ? 'is-active' : undefined} onContextMenu={(e) => menu.openAt(e, trackMenu(track, () => play({ contextUri: track.uri })))}>
+  const waiting = !active && pending === track.uri
+  const content = (
+    <>
       <Thumb src={track.cover} />
       <span className="row-text">
         <span className="row-title">{track.name}</span>
         <span className="row-sub">{track.artists}</span>
       </span>
+      {waiting && <span className="spinner" role="status" aria-label="Lädt" />}
+    </>
+  )
+  return (
+    <li className={active ? 'is-active' : undefined} onContextMenu={(e) => menu.openAt(e, trackMenu(track, () => play({ contextUri: track.uri })))}>
+      {active ? (
+        <div className="queue-row">{content}</div>
+      ) : (
+        <button type="button" className="queue-row" title="Zu diesem Titel springen" aria-label={`Zu ${track.name} springen`} onClick={() => skipTo(track)}>
+          {content}
+        </button>
+      )}
     </li>
   )
 }

@@ -1,7 +1,7 @@
 // App-wide access to the engine: live status and playback state, plus `run` for commands.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { DJ_URI, positionAt, type EngineApi, type EngineStatus, type Entity, type PlayerState, type PlayRequest } from '../core/protocol'
+import { DJ_URI, positionAt, type EngineApi, type EngineStatus, type Entity, type PlayerState, type PlayRequest, type QueueEntry } from '../core/protocol'
 import { engine } from '../platform/engine'
 import { answers, rememberedLibrary, rememberLibrary } from './cache'
 
@@ -21,6 +21,8 @@ interface PlayerContext {
   run(action: (api: EngineApi) => Promise<unknown>, done?: string): void
   /** Starts playback and marks the request as pending until Spotify reports it. */
   play(request: PlayRequest): void
+  /** Jumps ahead to an entry of the queue, and marks it as pending until Spotify plays it. */
+  skipTo(entry: QueueEntry): void
   /** Uri of the track or list that was asked for and has not started yet. */
   pending: string | null
   /** Play/pause, shown at once instead of after Spotify's confirmation. */
@@ -78,6 +80,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setPending(request.trackUri ?? request.contextUri)
       engine.api.play(request).catch((err: Error) => {
         setPending(null)
+        show(err.message, 'error')
+      })
+    },
+    [show]
+  )
+
+  const skipTo = useCallback(
+    (entry: QueueEntry) => {
+      setPending(entry.uri)
+      engine.api.skipTo({ uri: entry.uri, uid: entry.uid, provider: entry.provider }).catch((err: Error) => {
+        setPending((now) => (now === entry.uri ? null : now))
         show(err.message, 'error')
       })
     },
@@ -154,8 +167,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [status.loggedIn])
 
   const value = useMemo(
-    () => ({ status, state, api: engine.api, run, play, pending, toggle, toast, notify, sleep, setSleep, library }),
-    [status, state, run, play, pending, toggle, toast, notify, sleep, library]
+    () => ({ status, state, api: engine.api, run, play, skipTo, pending, toggle, toast, notify, sleep, setSleep, library }),
+    [status, state, run, play, skipTo, pending, toggle, toast, notify, sleep, library]
   )
   return <Context.Provider value={value}>{children}</Context.Provider>
 }

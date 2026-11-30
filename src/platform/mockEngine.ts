@@ -128,6 +128,13 @@ export function createMockEngine(): Engine {
       const track = tracks.find((t) => t.uri === uri)
       if (track) set({ queue: [track, ...state.queue] })
     },
+    // `?nojump` makes every jump within the queue fail, the way Spotify not following one would.
+    async skipTo(entry) {
+      await later(undefined)
+      const at = state.queue.findIndex((t) => (entry.uid ? t.uid === entry.uid : t.uri === entry.uri))
+      if (at < 0 || params.has('nojump')) throw new Error('Spotify ist nicht zu diesem Titel gesprungen.')
+      set({ track: state.queue[at], queue: state.queue.slice(at + 1), positionMs: 0, isPlaying: true, djSpeaking: false })
+    },
     toggle: async () => set({ isPlaying: !state.isPlaying }),
     pause: async () => set({ isPlaying: false }),
     next: async () => set({ track: state.queue[0] ?? state.track, queue: state.queue.slice(1), positionMs: 0, djSpeaking: false }),

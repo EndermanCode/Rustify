@@ -233,7 +233,8 @@ function trackFromCluster(entry: Json, fallbackDuration?: unknown): Track | null
     albumUri: meta.album_uri,
     cover: imageUrl(meta.image_large_url) ?? imageUrl(meta.image_url) ?? imageUrl(meta.image_small_url),
     durationMs: Number(meta.duration ?? fallbackDuration) || 0,
-    ...(entry.provider === 'queue' || meta.is_queued === 'true' ? { queued: true } : {})
+    ...(entry.provider === 'queue' || meta.is_queued === 'true' ? { queued: true } : {}),
+    ...(typeof entry.provider === 'string' ? { provider: entry.provider } : {})
   }
 }
 

@@ -13,6 +13,7 @@ Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne
 - Suche, Bibliothek, Playlists, Alben, Künstlerseiten, mit Zurück/Vor und Kontextmenü pro Titel
 - Lange Listen laden beim Scrollen nach
 - Geräteauswahl (Spotify Connect), Lautstärke, Zufall, Wiederholen
+- Klick auf einen Titel der Warteschlange springt dorthin. Für Titel der laufenden Liste startet die Engine die Liste an dieser Stelle neu; für eingereihte Titel und fremde Geräte schickt sie „Weiter“ mit dem Ziel-Eintrag. Ob Spotify gefolgt ist, prüft sie am Wiedergabe-Status und meldet es sonst als Fehler
 - Spielt ein anderes Gerät (Handy, Desktop-App), zeigt die App trotzdem Titel, Cover, Warteschlange und Lyrics und steuert es fern
 - Titel per Kontextmenü zu Playlists und Lieblingssongs hinzufügen oder wieder entfernen; ein Häkchen zeigt, wo er schon ist. Plus-Knopf neben dem laufenden Titel für die Lieblingssongs
 - Uhr mit vier Stilen, drei Größen, Sekunden und Datum (Einstellungen → Uhr)
@@ -68,7 +69,7 @@ npm run dev
 | `npm test` | Unit-Tests (Vitest) |
 | `cargo test -p rustify-loopback` | Tests der Filterbank, in `src-tauri`; läuft auf jedem System |
 
-Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings`, `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version).
+Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings`, `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?nojump` (Sprünge in der Warteschlange scheitern).
 
 Im Browser kommt der Ton für die Lichtshow aus einem ausgedachten Lied, das abwechselnd ruhig und laut ist. `?energy=calm` und `?energy=loud` halten es in einem der beiden Zustände, `?energy=wall` spielt harten Techno mit 200 BPM, `?noaudio` liefert gar kein Signal.
 
@@ -103,7 +104,7 @@ Der Build-Ordner von Rust liegt bewusst außerhalb des Projekts (`src-tauri/.car
 
 ## Diagnose
 
-`RUSTIFY_SELFTEST=1` lässt die Engine nach dem Start einen Prüflauf gegen den echten Player fahren. `RUSTIFY_PROBE=1` startet nichts, sondern schreibt 15 s nach dem Start einmal auf, wie der Wiedergabe-Status gerade aussieht (nur Feldnamen und Statuscodes). Ergebnisse und Fehler der Engine stehen in `%LOCALAPPDATA%\local.spotifyreskin.app\logs\engine.log` (ohne Token). Dort meldet sich auch das Mithören für die Lichtshow, mit `[audio]` am Zeilenanfang: Format des Ausgabegeräts, Gerätewechsel, Fehler.
+`RUSTIFY_SELFTEST=1` lässt die Engine nach dem Start einen Prüflauf gegen den echten Player fahren (Starten mitten in einem Album, Weiter, Sprung in der Warteschlange zu einem Album-Titel und zu einem eingereihten Titel). `RUSTIFY_PROBE=1` startet nichts, sondern schreibt 15 s nach dem Start einmal auf, wie der Wiedergabe-Status gerade aussieht (nur Feldnamen und Statuscodes). Ergebnisse und Fehler der Engine stehen in `%LOCALAPPDATA%\local.spotifyreskin.app\logs\engine.log` (ohne Token). Dort meldet sich auch das Mithören für die Lichtshow, mit `[audio]` am Zeilenanfang: Format des Ausgabegeräts, Gerätewechsel, Fehler.
 
 ## Bekannte Probleme
 

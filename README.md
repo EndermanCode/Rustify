@@ -8,7 +8,7 @@ Du meldest dich ganz normal mit deinem Spotify-Konto an. Ein Developer-Konto ode
 
 ## Funktionen
 
-- **Now Playing als Bühne:** Cover oder Video-Clip auf einer LED-Leinwand, die Lyrics groß daneben, die Warteschlange als Setlist – in einer Ansicht, die aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt
+- **Now Playing als Bühne:** Cover oder Video-Clip auf einer LED-Leinwand, die Lyrics groß daneben, die Warteschlange als Setlist, in der ein Klick direkt zu einem Titel springt – in einer Ansicht, die aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt
 - **Lichtshow:** Scheinwerfer in den Farben des Covers folgen der Musik: wenige warme Spots in ruhigen Passagen, die volle Bühne, wenn es laut wird, ein Lichtstoß beim Drop. Die Scheinwerfer blitzen auf dem Beat auf, aber nie öfter als dreimal pro Sekunde; in den Einstellungen dezenter oder ganz aus
 - **Stöbern:** Suche, Bibliothek, Playlists, Alben und Künstlerseiten, mit Zurück/Vor
 - **Playlists pflegen:** Titel per Rechtsklick zu Playlists und Lieblingssongs hinzufügen und wieder entfernen

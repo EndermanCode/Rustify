@@ -13,7 +13,12 @@ export interface Track {
   durationMs: number
   /** In the queue: put there by the user, not by the list that is playing. */
   queued?: boolean
+  /** In the queue: where Spotify says the entry comes from ("context", "queue", "autoplay"). */
+  provider?: string
 }
+
+/** What tells one entry of the queue from the others. */
+export type QueueEntry = Pick<Track, 'uri' | 'uid' | 'provider'>
 
 export type RepeatMode = 'off' | 'context' | 'track'
 
@@ -134,6 +139,11 @@ export interface EngineApi {
   clip(trackUri: string): Promise<string | null>
   play(request: PlayRequest): Promise<void>
   queueAdd(trackUri: string): Promise<void>
+  /**
+   * Jumps ahead to an entry of the queue, leaving out what is before it. Fails if Spotify does not end
+   * up playing that track.
+   */
+  skipTo(entry: QueueEntry): Promise<void>
   toggle(): Promise<void>
   /** Pauses if something is playing; does nothing otherwise. */
   pause(): Promise<void>

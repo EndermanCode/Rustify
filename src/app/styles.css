@@ -1271,11 +1271,28 @@ img {
 
 .queue li,
 .panel-scroll li {
+  border-radius: var(--radius-md);
+}
+
+/* What is in a row of the queue. For a track still to come it is a button: a click jumps to it. */
+.queue-row {
   display: flex;
   align-items: center;
   gap: 12px;
+  width: 100%;
+  min-width: 0;
   padding: 6px 8px;
-  border-radius: var(--radius-md);
+  border-radius: inherit;
+  text-align: left;
+}
+
+.queue-row .spinner {
+  flex: none;
+  margin-right: 2px;
+}
+
+button.queue-row:active {
+  transform: scale(0.985);
 }
 
 .queue li,

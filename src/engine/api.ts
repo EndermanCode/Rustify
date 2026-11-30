@@ -2,7 +2,7 @@
 
 import { canvasRequest, clipUrlIn, retarget } from '../core/canvas'
 import { albumFromGql, artistFromGql, hasLiveDevice, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
-import { kindOf, type EngineApi, type PlayRequest, type RepeatMode } from '../core/protocol'
+import { kindOf, type EngineApi, type PlayRequest, type QueueEntry, type RepeatMode } from '../core/protocol'
 import * as membership from './membership'
 import * as mutations from './mutations'
 import { navigate, nextAnswer, pageFetch, session, songElement } from './net'
@@ -150,15 +150,16 @@ let lastSent = ''
 let lastStart = 0
 let lastSkip = 0
 let startTimer: ReturnType<typeof setTimeout> | undefined
-let waiting: { request: PlayRequest; done(): void; fail(err: unknown): void } | null = null
+let waiting: { key: string; send(): Promise<void>; done(): void; fail(err: unknown): void } | null = null
 
-function playPaced(request: PlayRequest): Promise<void> {
+/** Runs `send` once the gap since the last start has passed. `key` says what is being started. */
+function paced(key: string, send: () => Promise<void>): Promise<void> {
   return new Promise((done, fail) => {
     // A double-click asks for the same thing twice; the second must not restart the track.
-    if (waiting === null && JSON.stringify(request) === lastSent && Date.now() - lastStart < REPEAT_WINDOW_MS) return done()
+    if (waiting === null && key === lastSent && Date.now() - lastStart < REPEAT_WINDOW_MS) return done()
     // An older request that has not been sent yet is dropped; its caller is not told off for that.
     waiting?.done()
-    waiting = { request, done, fail }
+    waiting = { key, send, done, fail }
     if (startTimer !== undefined) return
     startTimer = setTimeout(() => {
       startTimer = undefined
@@ -166,10 +167,42 @@ function playPaced(request: PlayRequest): Promise<void> {
       waiting = null
       if (!job) return
       lastStart = Date.now()
-      lastSent = JSON.stringify(job.request)
-      sendPlay(job.request).then(job.done, job.fail)
+      lastSent = job.key
+      job.send().then(job.done, job.fail)
     }, Math.max(0, lastStart + START_GAP_MS - Date.now()))
   })
+}
+
+const playPaced = (request: PlayRequest): Promise<void> => paced(JSON.stringify(request), () => sendPlay(request))
+
+const JUMP_CHECK_MS = 100
+/** How long Spotify gets to show the track a jump asked for. */
+const JUMP_TIMEOUT_MS = 5000
+
+/**
+ * Jumps ahead to an entry of the queue. Which command does that depends on where the entry comes from
+ * and on who is playing:
+ *
+ * - An entry of the list that is playing, while this app plays: the list is started again at that
+ *   entry, the same way a click on a track in a playlist starts it.
+ * - Anything else (a track the user queued, the DJ's picks, another device playing): "next" with the
+ *   entry named, which is how Spotify's own apps jump within the queue.
+ *
+ * Neither is taken on trust: what counts is that the track is playing afterwards.
+ */
+async function jumpTo({ uri, uid, provider }: QueueEntry): Promise<void> {
+  const context: unknown = session.cluster?.player_state?.context_uri
+  const inList = provider === 'context' && !!uid && typeof context === 'string' && kindOf(context) !== null
+  await paced(`jump:${uid ?? ''}:${uri}`, () => {
+    lastSkip = Date.now()
+    if (activeHere() && inList) return sendPlay({ contextUri: context as string, trackUri: uri, trackUid: uid })
+    return command({ endpoint: 'skip_next', track: { uri, ...(uid ? { uid } : {}), ...(provider ? { provider } : {}) } })
+  })
+  for (let waited = 0; waited < JUMP_TIMEOUT_MS; waited += JUMP_CHECK_MS) {
+    if (session.cluster?.player_state?.track?.uri === uri) return
+    await sleep(JUMP_CHECK_MS)
+  }
+  throw new Error('Spotify ist nicht zu diesem Titel gesprungen.')
 }
 
 async function skip(direction: 'next' | 'previous'): Promise<void> {
@@ -333,6 +366,7 @@ export const api: EngineApi = {
     if (intends) await command({ endpoint: 'pause' })
   },
 
+  skipTo: jumpTo,
   next: () => skip('next'),
   previous: () => skip('previous'),
 

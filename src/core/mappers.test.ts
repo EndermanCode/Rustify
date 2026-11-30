@@ -196,6 +196,16 @@ describe('stateFromCluster', () => {
     expect(s.queue.map((t) => t.uri)).toEqual(['spotify:track:2', 'spotify:track:3'])
   })
 
+  it('keeps what tells one queue entry from another: its place in the list and where it comes from', () => {
+    const next = [{ ...entry('2'), provider: 'queue' }, { ...entry('3'), provider: 'context' }, entry('4')]
+    const { queue } = stateFromCluster(cluster({}, { next_tracks: next }), 'me', 0)
+    expect(queue.map(({ uid, provider, queued }) => ({ uid, provider, queued }))).toEqual([
+      { uid: 'u2', provider: 'queue', queued: true },
+      { uid: 'u3', provider: 'context', queued: undefined },
+      { uid: 'u4', provider: undefined, queued: undefined }
+    ])
+  })
+
   it('advances the position by the age of the state while playing, not while paused', () => {
     expect(stateFromCluster(cluster(), 'me', 0).positionMs).toBe(31_000)
     const paused = stateFromCluster(cluster({}, { is_paused: true }), 'me', 0)
