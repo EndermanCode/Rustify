@@ -199,7 +199,7 @@ export function ListView({ uri }: { uri: string }) {
       />
       {live && tracks.length === 0 && (
         <Empty icon={<NoteIcon size={30} />} title={isDj ? 'Dein DJ legt live auf' : 'Diese Liste entsteht beim Abspielen'}>
-          Spotify stellt die Titel erst während der Wiedergabe zusammen. Was als Nächstes kommt, steht dann in der Warteschlange.
+          Spotify stellt die Titel erst während der Wiedergabe zusammen.
         </Empty>
       )}
       <TrackRows

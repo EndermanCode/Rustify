@@ -1,7 +1,7 @@
 // Entry point of the script injected into Spotify's web player, before any of the page's own code runs.
 
 import { completeTrack, stateFromCluster } from '../core/mappers'
-import { EVENTS, type EngineStatus, type PlayerState, type RpcReply, type RpcRequest, type Track } from '../core/protocol'
+import { DJ_URI, EVENTS, type EngineStatus, type PlayerState, type RpcReply, type RpcRequest, type Track } from '../core/protocol'
 import { api, currentSong } from './api'
 import { installHooks, onChange, pruneElements, session, setLoggedIn } from './net'
 import * as meta from './meta'
@@ -50,7 +50,7 @@ function start(): void {
     const now = Date.now()
     const next = stateFromCluster(session.cluster, session.deviceId, now)
     // The state of another device names tracks by uri only; titles and covers are loaded separately.
-    const bare = [next.track, ...next.queue.slice(0, DETAILED_QUEUE)].filter((t): t is Track => !!t && (!t.name || !t.cover))
+    const bare = [next.track, ...next.queue.slice(0, DETAILED_QUEUE)].filter((t): t is Track => !!t && t.uri.startsWith('spotify:track:') && (!t.name || !t.cover))
     if (bare.length > 0) meta.want(bare.map((t) => t.uri))
     if (next.track) next.track = completeTrack(next.track, meta.lookup(next.track.uri))
     next.queue = next.queue.map((t) => completeTrack(t, meta.lookup(t.uri)))
@@ -178,6 +178,11 @@ function start(): void {
     if (uri && uri !== playing.uri) {
       if (playing.uri) log('track', { title: playing.title, ranSeconds: Math.round((Date.now() - playing.since) / 1000), licences: { ...session.licences } })
       playing = { uri, title: String(track?.metadata?.title ?? '').slice(0, 40), since: Date.now() }
+      // How Spotify marks the DJ talking is not documented; this records the shape of each of his entries
+      // (names of fields only), so the detection can be checked against what really arrives.
+      if (session.cluster?.player_state?.context_uri === DJ_URI) {
+        log('dj entry', { kind: uri.split(':')[1], provider: track?.provider, durationMs: Number(track?.metadata?.duration) || undefined, fields: Object.keys(track?.metadata ?? {}), speaking: state()?.djSpeaking })
+      }
     }
     const key = `${session.licences.ok}/${session.licences.denied}`
     if (key !== reported) {

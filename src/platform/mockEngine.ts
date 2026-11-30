@@ -73,7 +73,7 @@ const LINES = ['Streetlights hum a quiet tune', 'I count the shadows on the wall
 export function createMockEngine(): Engine {
   const params = new URLSearchParams(location.search)
   let state: PlayerState = {
-    track: params.has('idle') ? null : tracks[Number(params.get('track') ?? 0)],
+    track: params.has('idle') ? null : params.get('dj') === 'talk' ? { uri: 'spotify:episode:mockdj', name: 'DJ Ben', artists: 'Dein DJ von Spotify', album: '', cover: null, durationMs: 14_000 } : tracks[Number(params.get('track') ?? 0)],
     isPlaying: !params.has('idle'),
     positionMs: 41_000,
     at: Date.now(),
@@ -81,7 +81,9 @@ export function createMockEngine(): Engine {
     repeat: 'track',
     volume: 0.64,
     queue: tracks.slice(1),
-    contextUri: 'spotify:playlist:mock0',
+    // `?dj` shows the DJ playing, `?dj=talk` the DJ talking between two songs.
+    contextUri: params.has('dj') ? DJ_URI : 'spotify:playlist:mock0',
+    djSpeaking: params.get('dj') === 'talk',
     activeHere: !params.has('elsewhere'),
     activeDevice: params.has('elsewhere') ? 'Handy' : 'Web Player',
     devices: [
@@ -115,7 +117,7 @@ export function createMockEngine(): Engine {
     lyrics: () => later(params.has('nolyrics') ? null : { synced: true, lines: LINES.map((text, i) => ({ t: 20_000 + i * 5000, text })) }),
     async play(request) {
       const track = tracks.find((t) => t.uri === (request.trackUri ?? request.contextUri)) ?? tracks[0]
-      set({ track, isPlaying: true, positionMs: 0, contextUri: request.contextUri, activeHere: true })
+      set({ track, isPlaying: true, positionMs: 0, contextUri: request.contextUri, djSpeaking: false, activeHere: true })
     },
     async queueAdd(uri) {
       const track = tracks.find((t) => t.uri === uri)
@@ -123,7 +125,7 @@ export function createMockEngine(): Engine {
     },
     toggle: async () => set({ isPlaying: !state.isPlaying }),
     pause: async () => set({ isPlaying: false }),
-    next: async () => set({ track: state.queue[0] ?? state.track, queue: state.queue.slice(1), positionMs: 0 }),
+    next: async () => set({ track: state.queue[0] ?? state.track, queue: state.queue.slice(1), positionMs: 0, djSpeaking: false }),
     previous: async () => set({ positionMs: 0 }),
     seek: async (ms) => set({ positionMs: ms }),
     setShuffle: async (shuffle) => set({ shuffle }),

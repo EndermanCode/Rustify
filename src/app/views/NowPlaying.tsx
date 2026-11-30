@@ -3,11 +3,11 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { activeIndex } from '../../core/lrc'
-import type { Lyrics, PlayerState, Track } from '../../core/protocol'
+import { DJ_URI, upcoming, type Lyrics, type PlayerState, type Track } from '../../core/protocol'
 import { project, rubberband, SPRINGS, velocityOf } from '../../core/spring'
 import { Clock } from '../components/Clock'
 import { NoteIcon } from '../components/icons'
-import { Thumb, useTrackMenu } from '../components/lists'
+import { Equalizer, Thumb, useTrackMenu } from '../components/lists'
 import { useMenu } from '../components/Menu'
 import { SpringValue } from '../motion'
 import { useEngineData, usePlayer } from '../player'
@@ -17,7 +17,8 @@ import { useSettings } from '../settings'
 // Lines light up slightly early so the eye arrives before the voice.
 const LEAD_MS = 180
 
-export function LyricsView({ lyrics, position }: { lyrics: Lyrics | null | 'loading'; position: number }) {
+/** @param none what to say when there are no lyrics, if not the usual sentence */
+export function LyricsView({ lyrics, position, none }: { lyrics: Lyrics | null | 'loading'; position: number; none?: string }) {
   const { run } = usePlayer()
   const listRef = useRef<HTMLOListElement>(null)
   const [offset, setOffset] = useState(0)
@@ -33,7 +34,7 @@ export function LyricsView({ lyrics, position }: { lyrics: Lyrics | null | 'load
   if (!lyrics) {
     return (
       <section className="lyrics lyrics-empty" aria-label="Lyrics">
-        <p>Für diesen Titel gibt es keine Lyrics.</p>
+        <p>{none ?? 'Für diesen Titel gibt es keine Lyrics.'}</p>
       </section>
     )
   }
@@ -126,7 +127,9 @@ interface StageProps {
 function Stage({ state, position, clip, onClipFail }: StageProps) {
   const settings = useSettings()
   const track = state.track!
-  const lyrics = useEngineData(`lyrics:${track.uri}`, (api) => api.lyrics(track.uri))
+  // What the DJ says has no lyrics to look up.
+  const lyrics = useEngineData(state.djSpeaking ? null : `lyrics:${track.uri}`, (api) => api.lyrics(track.uri))
+  const next = upcoming(state)
 
   return (
     <div className={`stage lyrics-${settings.lyricSize}${settings.showClock ? '' : ' no-clock'}`}>
@@ -136,11 +139,12 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
         <ul>
           <QueueRow track={track} active />
         </ul>
-        {state.queue.length > 0 && (
+        {state.contextUri === DJ_URI && <p className="queue-note">Der nächste Titel bleibt eine Überraschung.</p>}
+        {next.length > 0 && (
           <>
             <h2>Als Nächstes</h2>
             <ul>
-              {state.queue.slice(0, 12).map((t, i) => (
+              {next.slice(0, 12).map((t, i) => (
                 <QueueRow key={`${t.uid ?? t.uri}-${i}`} track={t} />
               ))}
             </ul>
@@ -150,12 +154,17 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
       <section className={`cover-card${state.isPlaying ? '' : ' is-paused'}${clip ? ' has-clip' : ''}`} aria-label="Aktueller Titel">
         {clip ? <Clip key={clip} src={clip} cover={track.cover} playing={state.isPlaying} onFail={onClipFail} /> : <Cover src={track.cover} />}
         <div className="cover-meta swap-in" key={track.uri}>
+          {state.djSpeaking && (
+            <p className="cover-dj" role="status">
+              <Equalizer paused={!state.isPlaying} /> DJ Ben spricht
+            </p>
+          )}
           <h1 title={track.name}>{track.name}</h1>
           <p title={track.artists}>{track.artists}</p>
           {!state.activeHere && state.activeDevice && <p className="cover-device">Wiedergabe auf {state.activeDevice}</p>}
         </div>
       </section>
-      <LyricsView lyrics={lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} position={position} />
+      <LyricsView lyrics={state.djSpeaking ? null : lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} position={position} none={state.djSpeaking ? 'DJ Ben spricht gerade.' : undefined} />
     </div>
   )
 }
