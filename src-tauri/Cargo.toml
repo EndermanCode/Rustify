@@ -1,8 +1,12 @@
 [package]
-name = "spotify-reskin"
+name = "rustify"
 version = "0.2.2"
 description = "Aesthetic desktop player for Spotify"
 edition = "2021"
+
+# Its own name, so the library and the program do not write the same file names on Windows.
+[lib]
+name = "rustify_lib"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

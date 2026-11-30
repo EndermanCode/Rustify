@@ -85,7 +85,7 @@ export function createMockEngine(): Engine {
     activeHere: !params.has('elsewhere'),
     activeDevice: params.has('elsewhere') ? 'Handy' : 'Web Player',
     devices: [
-      { id: 'here', name: 'Spotify Reskin', kind: 'computer', active: !params.has('elsewhere'), here: true },
+      { id: 'here', name: 'Rustify', kind: 'computer', active: !params.has('elsewhere'), here: true },
       { id: 'phone', name: 'Handy', kind: 'phone', active: params.has('elsewhere'), here: false },
       { id: 'speaker', name: 'Wohnzimmer', kind: 'speaker', active: false, here: false }
     ]

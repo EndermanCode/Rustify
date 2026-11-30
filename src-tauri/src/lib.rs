@@ -134,7 +134,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Spotify Reskin")
+        .tooltip("Rustify")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -169,7 +169,7 @@ pub fn run() {
             app.listen_any("engine:log", move |event| append(&log_path, event.payload()));
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Spotify Reskin")
+                .title("Rustify")
                 .inner_size(1360.0, 840.0)
                 .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
                 .center()
@@ -179,16 +179,16 @@ pub fn run() {
                 .additional_browser_args(BROWSER_ARGS)
                 .build()?;
 
-            // RESKIN_SELFTEST=1 makes the engine run its scripted command check after start-up.
-            // RESKIN_PROBE=1 makes it log once what the playback state looks like, for diagnosis.
-            let flags = if std::env::var("RESKIN_SELFTEST").is_ok() {
+            // RUSTIFY_SELFTEST=1 makes the engine run its scripted command check after start-up.
+            // RUSTIFY_PROBE=1 makes it log once what the playback state looks like, for diagnosis.
+            let flags = if std::env::var("RUSTIFY_SELFTEST").is_ok() {
                 "selftest"
-            } else if std::env::var("RESKIN_PROBE").is_ok() {
+            } else if std::env::var("RUSTIFY_PROBE").is_ok() {
                 "probe"
             } else {
                 ""
             };
-            let script = include_str!("../../dist-engine/engine.js").replace("__RESKIN_FLAGS__", flags);
+            let script = include_str!("../../dist-engine/engine.js").replace("__RUSTIFY_FLAGS__", flags);
 
             WebviewWindowBuilder::new(app, "engine", WebviewUrl::External(ENGINE_URL.parse().expect("valid url")))
                 .title("Bei Spotify anmelden")
