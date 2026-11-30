@@ -1,7 +1,7 @@
 // What the UI can ask for, implemented against the web player's internal interfaces.
 
 import { canvasRequest, clipUrlIn, retarget } from '../core/canvas'
-import { albumFromGql, artistFromGql, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
+import { albumFromGql, artistFromGql, hasLiveDevice, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
 import { kindOf, type EngineApi, type PlayRequest, type RepeatMode } from '../core/protocol'
 import * as mutations from './mutations'
 import { navigate, nextAnswer, pageFetch, session, songElement } from './net'
@@ -60,8 +60,11 @@ async function spFetch(url: string, init: RequestInit = {}): Promise<Response> {
   return pageFetch(url, { ...init, headers: { ...session.spHeaders, ...(init.body ? { 'content-type': 'application/json' } : {}) } })
 }
 
+/** False when the device Spotify calls active is gone, as after the app was closed while playing. */
+const live = (): boolean => hasLiveDevice(session.cluster, session.deviceId)
+
 /** The device that currently plays, falling back to this app. */
-const target = (): string => session.cluster?.active_device_id || session.deviceId!
+const target = (): string => (live() ? session.cluster.active_device_id : session.deviceId!)
 
 async function connect(path: string, method: 'POST' | 'PUT', body: Json, to = target()): Promise<void> {
   if (!session.spclient || !session.deviceId) throw new Error('Player noch nicht bereit')
@@ -84,10 +87,13 @@ export function currentSong(): HTMLMediaElement | null {
   return songElement(duration)
 }
 
+/** What the shared state says, whether or not a device is there to do it. */
+const intendsToPlay = (): boolean => session.cluster?.player_state?.is_playing === true && session.cluster.player_state.is_paused !== true
+
 function isPlaying(): boolean {
   const element = activeHere() ? currentSong() : null
   if (element) return !element.paused
-  return session.cluster?.player_state?.is_playing === true && session.cluster.player_state.is_paused !== true
+  return live() && intendsToPlay()
 }
 
 /** Presses one of the web player's own transport buttons. */
@@ -304,12 +310,17 @@ export const api: EngineApi = {
       if (press('control-button-playpause')) return
       if (mediaKey(playing ? 'pause' : 'play')) return
     }
+    // Left over from a device that is gone: the state says "playing", so taking it over continues it here.
+    if (!live() && intendsToPlay()) {
+      await api.takeOver().catch(() => command({ endpoint: 'resume' }, session.deviceId!))
+      return
+    }
     await command({ endpoint: isPlaying() ? 'pause' : 'resume' })
   },
 
   async pause() {
     // What the web player intends, which matters while a track is still loading and no audio runs yet.
-    const intends = session.cluster?.player_state?.is_playing === true && session.cluster.player_state.is_paused !== true
+    const intends = live() && intendsToPlay()
     if (activeHere()) {
       // The media-key handler only ever pauses, so it is safe even if nothing is playing.
       if (mediaKey('pause')) return

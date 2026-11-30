@@ -294,6 +294,12 @@ export function devicesFromCluster(cluster: Json, ownDevice: string | null): Dev
 
 const MAX_QUEUE = 50
 
+/** Whether the device the shared state calls active still exists. If not, nothing is playing anywhere. */
+export function hasLiveDevice(cluster: Json, ownDevice: string | null): boolean {
+  const active: string | null = cluster?.active_device_id || null
+  return active !== null && (active === ownDevice || !!cluster?.devices?.[active])
+}
+
 /**
  * @param cluster Spotify's "connect state": the playback state shared by all of the user's devices
  * @param ownDevice this app's device id
@@ -301,12 +307,13 @@ const MAX_QUEUE = 50
  */
 export function stateFromCluster(cluster: Json, ownDevice: string | null, now: number): PlayerState {
   const ps = cluster?.player_state ?? {}
-  const isPlaying = ps.is_playing === true && ps.is_paused !== true
+  const active: string | null = cluster?.active_device_id || null
+  const device = active ? (cluster?.devices?.[active] ?? null) : null
+  // After the app was closed mid-track, Spotify keeps saying "playing" for a device that is gone.
+  const isPlaying = ps.is_playing === true && ps.is_paused !== true && hasLiveDevice(cluster, ownDevice)
   // The position is valid at the server's `timestamp`; the server's own clock tells how stale it is,
   // which avoids depending on this machine's clock being in sync with Spotify's.
   const age = isPlaying ? Math.max(0, Number(cluster?.server_timestamp_ms ?? ps.timestamp) - Number(ps.timestamp)) : 0
-  const active: string | null = cluster?.active_device_id || null
-  const device = active ? cluster?.devices?.[active] : null
   const options = ps.options ?? {}
   const djSpeaking = ps.context_uri === DJ_URI && isNarration(ps.track)
   return {
