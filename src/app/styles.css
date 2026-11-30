@@ -1161,6 +1161,33 @@ img {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 16px 56px;
+  position: relative;
+}
+
+/* Switches the video clips on and off without leaving Now Playing. */
+.clip-toggle {
+  position: absolute;
+  top: 6px;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-2);
+  opacity: 0.7;
+  transition: opacity 0.2s;
+}
+
+.clip-toggle:hover,
+.clip-toggle:focus-visible,
+.clip-toggle[aria-checked='true'] {
+  opacity: 1;
+}
+
+.clip-toggle > .switch {
+  scale: 0.8;
 }
 
 .stage.no-clock {
@@ -2616,6 +2643,11 @@ img {
 
   .equalizer i {
     transform: scaleY(0.6);
+  }
+
+  /* Clips do not run with reduced motion, so there is nothing to switch. */
+  .clip-toggle {
+    display: none;
   }
 
   .spinner {

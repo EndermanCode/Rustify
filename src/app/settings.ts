@@ -15,7 +15,7 @@ export interface Settings {
   background: string | null
   /** What a wide window shows to the right of the browsing views. */
   sidePanel: 'off' | 'queue' | 'lyrics' | 'cover'
-  /** Show a track's looping video clip in Now Playing, in place of the cover and behind everything. */
+  /** Show a track's looping video clip in Now Playing, in place of the cover and behind everything. Off until switched on. */
   showClip: boolean
   /** Also run the clip behind everything in Now Playing, not only in the card. */
   clipBackdrop: boolean
@@ -28,7 +28,7 @@ export interface Settings {
 }
 
 const KEY = 'reskin.settings'
-const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, clipBackdrop: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
+const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: false, clipBackdrop: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
 
 function load(): Settings {
   try {

@@ -12,7 +12,7 @@ import { useMenu } from '../components/Menu'
 import { SpringValue } from '../motion'
 import { useEngineData, usePlayer } from '../player'
 import { useCrossfade } from '../presence'
-import { useSettings } from '../settings'
+import { updateSettings, useSettings } from '../settings'
 
 // Lines light up slightly early so the eye arrives before the voice.
 const LEAD_MS = 180
@@ -126,6 +126,7 @@ interface StageProps {
 
 function Stage({ state, position, clip, onClipFail }: StageProps) {
   const settings = useSettings()
+  const { notify } = usePlayer()
   const track = state.track!
   // What the DJ says has no lyrics to look up.
   const lyrics = useEngineData(state.djSpeaking ? null : `lyrics:${track.uri}`, (api) => api.lyrics(track.uri))
@@ -133,6 +134,19 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
 
   return (
     <div className={`stage lyrics-${settings.lyricSize}${settings.showClock ? '' : ' no-clock'}`}>
+      <button
+        type="button"
+        className="clip-toggle"
+        role="switch"
+        aria-checked={settings.showClip}
+        title="Hat ein Titel einen Clip, läuft er statt des Covers."
+        onClick={() => {
+          if (!updateSettings({ showClip: !settings.showClip })) notify('Das konnte nicht gespeichert werden.')
+        }}
+      >
+        Video-Clip
+        <span className="switch" aria-hidden="true" />
+      </button>
       {settings.showClock && <Clock />}
       <aside className="queue" aria-label="Warteschlange">
         <h2>Läuft gerade</h2>
