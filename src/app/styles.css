@@ -1493,8 +1493,12 @@ img {
   color: rgb(255 255 255 / 0.78);
 }
 
-.cover-meta {
-  width: min(440px, 34vw);
+/* In a low window the cover shrinks with the height, but the title keeps its width; the margin centres
+   it on the cover it then overhangs. */
+.cover-card:not(.has-clip) .cover-meta {
+  --meta-width: min(440px, 34vw);
+  width: var(--meta-width);
+  margin-left: calc((100% - var(--meta-width)) / 2);
 }
 
 .cover-meta {
