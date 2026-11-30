@@ -1,7 +1,7 @@
 // A panel of the user's choice on the right of the browsing views, for windows wide enough to spare
 // the room: the queue, the lyrics or the cover of what is playing.
 
-import type { PlayerState } from '../../core/protocol'
+import { DJ_URI, upcoming, type PlayerState } from '../../core/protocol'
 import { useEngineData } from '../player'
 import type { Settings } from '../settings'
 import { Cover, LyricsView, QueueRow } from './NowPlaying'
@@ -15,17 +15,22 @@ function PanelLyrics({ uri, position }: { uri: string; position: number }) {
 
 export function SidePanel({ kind, state, position }: { kind: Exclude<Settings['sidePanel'], 'off'>; state: PlayerState; position: number }) {
   const track = state.track!
-  const upNext = (limit: number) =>
-    state.queue.length > 0 && (
-      <>
-        <h2>Als Nächstes</h2>
-        <ul>
-          {state.queue.slice(0, limit).map((t, i) => (
-            <QueueRow key={`${t.uid ?? t.uri}-${i}`} track={t} />
-          ))}
-        </ul>
-      </>
-    )
+  const next = upcoming(state)
+  const upNext = (limit: number) => (
+    <>
+      {state.contextUri === DJ_URI && <p className="queue-note">Der nächste Titel bleibt eine Überraschung.</p>}
+      {next.length > 0 && (
+        <>
+          <h2>Als Nächstes</h2>
+          <ul>
+            {next.slice(0, limit).map((t, i) => (
+              <QueueRow key={`${t.uid ?? t.uri}-${i}`} track={t} />
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  )
 
   return (
     // Keyed by its kind, so choosing another one in the settings brings it in afresh.
@@ -42,7 +47,7 @@ export function SidePanel({ kind, state, position }: { kind: Exclude<Settings['s
       {kind === 'lyrics' && (
         <>
           <h2>Lyrics</h2>
-          <PanelLyrics uri={track.uri} position={position} />
+          {state.djSpeaking ? <LyricsView lyrics={null} position={position} none="DJ Ben spricht gerade." /> : <PanelLyrics uri={track.uri} position={position} />}
         </>
       )}
       {kind === 'cover' && (

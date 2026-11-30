@@ -11,6 +11,8 @@ export interface Track {
   albumUri?: string
   cover: string | null
   durationMs: number
+  /** In the queue: put there by the user, not by the list that is playing. */
+  queued?: boolean
 }
 
 export type RepeatMode = 'off' | 'context' | 'track'
@@ -37,6 +39,8 @@ export interface PlayerState {
   volume: number | null
   queue: Track[]
   contextUri: string | null
+  /** The DJ is talking between two songs; `track` then stands for what he says, not for a song. */
+  djSpeaking: boolean
   /** False while another Spotify device (phone, desktop app) is the one playing. */
   activeHere: boolean
   activeDevice: string | null
@@ -193,6 +197,12 @@ export function formatTime(ms: number): string {
  * only while it plays, so it can be started and nothing in it can be chosen.
  */
 export const DJ_URI = 'spotify:playlist:37i9dQZF1EYkqdzj48dyYq'
+
+/**
+ * What the queue shows as coming up. While the DJ plays, his picks stay a surprise: only what the user
+ * queued themselves is listed.
+ */
+export const upcoming = (state: PlayerState): Track[] => (state.contextUri === DJ_URI ? state.queue.filter((track) => track.queued) : state.queue)
 
 export const nextRepeat = (mode: RepeatMode): RepeatMode =>
   mode === 'off' ? 'context' : mode === 'context' ? 'track' : 'off'

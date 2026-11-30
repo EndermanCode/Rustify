@@ -3,7 +3,7 @@
 // field yields an empty value, never an exception.
 
 import { hexToId } from './ids'
-import { kindOf, type ArtistPage, type Device, type Entity, type Lyrics, type PlayerState, type SearchResults, type Track, type TrackList } from './protocol'
+import { DJ_URI, kindOf, type ArtistPage, type Device, type Entity, type Lyrics, type PlayerState, type SearchResults, type Track, type TrackList } from './protocol'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any
@@ -231,6 +231,33 @@ function trackFromCluster(entry: Json, fallbackDuration?: unknown): Track | null
     album: meta.album_title ?? '',
     albumUri: meta.album_uri,
     cover: imageUrl(meta.image_large_url) ?? imageUrl(meta.image_url) ?? imageUrl(meta.image_small_url),
+    durationMs: Number(meta.duration ?? fallbackDuration) || 0,
+    ...(entry.provider === 'queue' || meta.is_queued === 'true' ? { queued: true } : {})
+  }
+}
+
+const NARRATION_HINT = /narrat|commentary/i
+
+/**
+ * Whether the entry playing in the DJ's context is the DJ talking rather than a song. Spotify does not
+ * document how it marks that, so two signs count: an entry that is not a track at all, or track details
+ * that mention narration.
+ */
+function isNarration(entry: Json): boolean {
+  if (typeof entry?.uri !== 'string' || !entry.uri) return false
+  if (!entry.uri.startsWith('spotify:track:')) return entry.uri !== 'spotify:delimiter'
+  return Object.entries(entry.metadata ?? {}).some(([key, value]) => NARRATION_HINT.test(key) && value !== 'false' && value !== '')
+}
+
+/** Stands in for a song while the DJ talks, so the player keeps showing something. */
+function narrationFromCluster(entry: Json, fallbackDuration?: unknown): Track {
+  const meta = entry.metadata ?? {}
+  return {
+    uri: entry.uri,
+    name: 'DJ Ben',
+    artists: 'Dein DJ von Spotify',
+    album: '',
+    cover: imageUrl(meta.image_large_url) ?? imageUrl(meta.image_url) ?? imageUrl(meta.image_small_url),
     durationMs: Number(meta.duration ?? fallbackDuration) || 0
   }
 }
@@ -281,8 +308,10 @@ export function stateFromCluster(cluster: Json, ownDevice: string | null, now: n
   const active: string | null = cluster?.active_device_id || null
   const device = active ? cluster?.devices?.[active] : null
   const options = ps.options ?? {}
+  const djSpeaking = ps.context_uri === DJ_URI && isNarration(ps.track)
   return {
-    track: trackFromCluster(ps.track, ps.duration),
+    // A talking DJ that is not a track would otherwise look like nothing playing at all.
+    track: trackFromCluster(ps.track, ps.duration) ?? (djSpeaking ? narrationFromCluster(ps.track, ps.duration) : null),
     isPlaying,
     positionMs: (Number(ps.position_as_of_timestamp) || 0) + (Number.isFinite(age) ? age : 0),
     at: now,
@@ -291,6 +320,7 @@ export function stateFromCluster(cluster: Json, ownDevice: string | null, now: n
     volume: typeof device?.volume === 'number' ? Math.min(1, device.volume / 65535) : null,
     queue: ((ps.next_tracks ?? []) as Json[]).map((entry) => trackFromCluster(entry)).filter(notNull).slice(0, MAX_QUEUE),
     contextUri: ps.context_uri || null,
+    djSpeaking,
     activeHere: active !== null && active === ownDevice,
     activeDevice: device?.name ?? null,
     devices: devicesFromCluster(cluster, ownDevice)

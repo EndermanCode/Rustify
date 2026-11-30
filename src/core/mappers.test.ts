@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { albumFromGql, artistFromGql, entityFromGql, imageUrl, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql, stateFromCluster, trackFromGql, trackFromMetadata, completeTrack } from './mappers'
-import { formatTime, kindOf, nextRepeat, positionAt, type PlayerState } from './protocol'
+import { DJ_URI, formatTime, kindOf, nextRepeat, positionAt, upcoming, type PlayerState } from './protocol'
 
 const sources = [
   { url: 'small', width: 64 },
@@ -215,13 +215,29 @@ describe('stateFromCluster', () => {
     ])
   })
 
+  it('notices the DJ talking, whether as an entry that is no track or as a marked track', () => {
+    const talk = stateFromCluster(cluster({}, { context_uri: DJ_URI, duration: '9000', track: { uri: 'spotify:episode:x', metadata: {} } }), 'me', 0)
+    expect(talk).toMatchObject({ djSpeaking: true, track: { uri: 'spotify:episode:x', name: 'DJ Ben', durationMs: 9000 } })
+    const marked = stateFromCluster(cluster({}, { context_uri: DJ_URI, track: { ...entry('1'), metadata: { title: 'T1', 'narration.intro': 'yes' } } }), 'me', 0)
+    expect(marked).toMatchObject({ djSpeaking: true, track: { name: 'T1' } })
+    expect(stateFromCluster(cluster({}, { context_uri: DJ_URI }), 'me', 0).djSpeaking).toBe(false)
+    // Outside the DJ an entry that is no track stays what it was: nothing to show.
+    expect(stateFromCluster(cluster({}, { track: { uri: 'spotify:episode:x' } }), 'me', 0)).toMatchObject({ djSpeaking: false, track: null })
+  })
+
+  it('keeps the DJ\'s picks out of the queue but shows what the user queued', () => {
+    const next_tracks = [entry('2'), { ...entry('3'), provider: 'queue' }]
+    expect(upcoming(stateFromCluster(cluster({}, { context_uri: DJ_URI, next_tracks }), 'me', 0)).map((t) => t.uri)).toEqual(['spotify:track:3'])
+    expect(upcoming(stateFromCluster(cluster({}, { next_tracks }), 'me', 0))).toHaveLength(2)
+  })
+
   it('copes with an empty cluster', () => {
     expect(stateFromCluster({ player_state: {} }, null, 0)).toMatchObject({ track: null, isPlaying: false, positionMs: 0, queue: [], volume: null, activeHere: false, devices: [] })
   })
 })
 
 describe('protocol helpers', () => {
-  const state = (over: Partial<PlayerState> = {}): PlayerState => ({ track: { uri: 'u', name: '', artists: '', album: '', cover: null, durationMs: 200_000 }, isPlaying: true, positionMs: 50_000, at: 1000, shuffle: false, repeat: 'off', volume: null, queue: [], contextUri: null, activeHere: true, activeDevice: null, devices: [], ...over })
+  const state = (over: Partial<PlayerState> = {}): PlayerState => ({ track: { uri: 'u', name: '', artists: '', album: '', cover: null, durationMs: 200_000 }, isPlaying: true, positionMs: 50_000, at: 1000, shuffle: false, repeat: 'off', volume: null, queue: [], contextUri: null, djSpeaking: false, activeHere: true, activeDevice: null, devices: [], ...over })
 
   it('extrapolates the position and clamps it to the track', () => {
     expect(positionAt(state(), 3500)).toBe(52_500)

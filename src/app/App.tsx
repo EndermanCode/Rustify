@@ -225,9 +225,9 @@ function Shell() {
 
   // The track's looping video clip, where it has one. A clip that will not play is given up on.
   const wantsClip = settings.showClip && loggedIn && !mini && !REDUCED_MOTION.matches
-  const clipAnswer = useEngineData(wantsClip && track ? `clip:${track.uri}` : null, (api) => api.clip(track!.uri))
+  const clipAnswer = useEngineData(wantsClip && track && !state?.djSpeaking ? `clip:${track.uri}` : null, (api) => api.clip(track!.uri))
   const [brokenClip, setBrokenClip] = useState<string | null>(null)
-  const clipUrl = wantsClip && track && clipAnswer.status === 'ready' ? clipAnswer.data : null
+  const clipUrl = wantsClip && track && !state?.djSpeaking && clipAnswer.status === 'ready' ? clipAnswer.data : null
   const clip = clipUrl !== brokenClip ? clipUrl : null
 
   const cover = track?.cover ?? null
