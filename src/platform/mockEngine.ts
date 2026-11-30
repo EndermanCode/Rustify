@@ -54,7 +54,9 @@ const library: Entity[] = [
   entity('playlist', 2, 'Sommer 2026', 'Mara'),
   entity('album', 0, 'Album 1', 'Nova Lane'),
   entity('artist', 1, 'The Quiet Hours', 'Künstler'),
-  entity('playlist', 3, 'Eine Playlist mit einem wirklich sehr langen Namen', 'Du')
+  entity('playlist', 3, 'Eine Playlist mit einem wirklich sehr langen Namen', 'Du'),
+  // `?many` fills the library, for looking at long menus.
+  ...(new URLSearchParams(location.search).has('many') ? Array.from({ length: 40 }, (_, i) => entity('playlist', 10 + i, `Mix ${i + 1}`, 'Du')) : [])
 ]
 
 const list = (uri: string, kind: TrackList['kind'], name: string, subtitle: string): TrackList => ({
@@ -100,6 +102,9 @@ export function createMockEngine(): Engine {
     state = { ...state, positionMs, at: now, ...patch }
     stateHandlers.forEach((h) => h(state))
   }
+  const likes = new Set([tracks[1].uri])
+  /** Tracks per playlist. */
+  const held: Record<string, Set<string>> = { 'spotify:playlist:mock1': new Set([tracks[0].uri]) }
   const later = <T>(value: T): Promise<T> => new Promise((r) => setTimeout(() => r(value), 150))
 
   const api: EngineApi = {
@@ -133,10 +138,12 @@ export function createMockEngine(): Engine {
     setVolume: async (volume) => set({ volume }),
     takeOver: async () => set({ activeHere: true, devices: state.devices.map((d) => ({ ...d, active: d.here })) }),
     transferTo: async (id) => set({ activeHere: id === 'here', activeDevice: state.devices.find((d) => d.id === id)?.name ?? null, devices: state.devices.map((d) => ({ ...d, active: d.id === id })) }),
-    playlistAdd: () => later(undefined),
-    playlistRemove: () => later(undefined),
-    likedAdd: () => later(undefined),
-    likedRemove: () => later(undefined),
+    playlistAdd: async (uri, uris) => uris.forEach((track) => (held[uri] ??= new Set()).add(track)),
+    playlistRemove: async (uri, items) => items.forEach((item) => held[uri]?.delete(item.uri)),
+    likedAdd: async (uris) => uris.forEach((uri) => likes.add(uri)),
+    likedRemove: async (uris) => uris.forEach((uri) => likes.delete(uri)),
+    liked: (uris) => later(uris.map((uri) => likes.has(uri))),
+    containing: (track, uris) => later(Object.fromEntries(uris.map((uri) => [uri, held[uri]?.has(track) === true]))),
     logout: async () => {}
   }
 

@@ -3,6 +3,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { formatTime, kindOf, type Entity, type Track } from '../../core/protocol'
 import { shareUrl, useNav } from '../nav'
+import { lookUpLiked, setLiked } from '../likes'
 import { usePlayer } from '../player'
 import { MoreIcon, NoteIcon, PauseIcon, PlayIcon } from './icons'
 import { useMenu, type MenuItem } from './Menu'
@@ -51,22 +52,39 @@ export function Equalizer({ paused }: { paused?: boolean }) {
 
 /** What can be done with a track, for the context menu. */
 export function useTrackMenu(): (track: Track, play: () => void) => MenuItem[] {
-  const { run, notify, library } = usePlayer()
+  const { run, notify, library, api } = usePlayer()
   const { open } = useNav()
   // Playlists the user may change; where Spotify did not say, the attempt decides.
-  const playlists = library.status === 'ready' ? library.data.filter((item) => item.kind === 'playlist' && item.editable !== false) : []
+  const playlists = library.status === 'ready' ? library.data.filter((item) => item.kind === 'playlist' && item.editable !== false && item.name.trim() !== '') : []
+  /**
+   * The liked songs and the playlists, ticked where the track already is. Choosing a ticked one takes
+   * the track out again; where it is not known, choosing adds.
+   */
+  const places = (track: Track, liked: boolean | null, held: Record<string, boolean>): MenuItem[] => [
+    {
+      label: 'Lieblingssongs',
+      checked: liked === true || undefined,
+      onSelect: () => run(() => setLiked(track.uri, !liked), liked ? 'Aus Lieblingssongs entfernt' : 'Zu Lieblingssongs hinzugefügt')
+    },
+    ...playlists.map((playlist) =>
+      held[playlist.uri]
+        ? { label: playlist.name, checked: true, onSelect: () => run((api) => api.playlistRemove(playlist.uri, [{ uri: track.uri }]), `Aus „${playlist.name}“ entfernt`) }
+        : { label: playlist.name, onSelect: () => run((api) => api.playlistAdd(playlist.uri, [track.uri]), `Zu „${playlist.name}“ hinzugefügt`) }
+    )
+  ]
   return (track, play) => [
     { label: 'Abspielen', onSelect: play },
     { label: 'Zur Warteschlange hinzufügen', onSelect: () => run((api) => api.queueAdd(track.uri), 'Zur Warteschlange hinzugefügt') },
     {
-      label: 'Zu Playlist hinzufügen',
-      submenu: [
-        { label: 'Lieblingssongs', onSelect: () => run((api) => api.likedAdd([track.uri]), 'Zu Lieblingssongs hinzugefügt') },
-        ...playlists.map((playlist) => ({
-          label: playlist.name,
-          onSelect: () => run((api) => api.playlistAdd(playlist.uri, [track.uri]), `Zu „${playlist.name}“ hinzugefügt`)
-        }))
-      ]
+      label: 'Playlists',
+      submenu: places(track, null, {}),
+      submenuLoad: async () => {
+        const [liked, held] = await Promise.all([
+          lookUpLiked(track.uri),
+          api.containing(track.uri, playlists.map((playlist) => playlist.uri)).catch((): Record<string, boolean> => ({}))
+        ])
+        return places(track, liked, held)
+      }
     },
     { label: 'Zum Album', disabled: !track.albumUri, onSelect: () => track.albumUri && open(track.albumUri) },
     { label: 'Zum Künstler', disabled: !track.artistUri, onSelect: () => track.artistUri && open(track.artistUri) },

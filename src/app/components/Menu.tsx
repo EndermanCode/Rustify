@@ -13,6 +13,8 @@ export interface MenuItem {
   onSelect?(): void
   /** Choosing the item shows these items in place of the menu, under the item's label as title. */
   submenu?: MenuItem[]
+  /** Fetches what the submenu should really show; `submenu` stands in until the answer is there. */
+  submenuLoad?(): Promise<MenuItem[]>
 }
 
 interface Anchor {
@@ -53,7 +55,7 @@ const EXIT_MS = 160
 function MenuSurface({ menu, closing, onClose }: { menu: OpenMenu; closing: boolean; onClose(): void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' })
-  const [sub, setSub] = useState<{ title: string; items: MenuItem[] } | null>(null)
+  const [sub, setSub] = useState<{ title: string; items: MenuItem[]; loading: boolean } | null>(null)
   const title = sub?.title ?? menu.title
   const items = sub?.items ?? menu.items
 
@@ -87,12 +89,16 @@ function MenuSurface({ menu, closing, onClose }: { menu: OpenMenu; closing: bool
     window.addEventListener('pointerdown', onPointer, true)
     window.addEventListener('resize', close)
     window.addEventListener('blur', close)
-    window.addEventListener('wheel', close, { passive: true })
+    // A long menu scrolls; turning the wheel anywhere else dismisses it.
+    const onWheel = (e: WheelEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) onClose()
+    }
+    window.addEventListener('wheel', onWheel, { passive: true })
     return () => {
       window.removeEventListener('pointerdown', onPointer, true)
       window.removeEventListener('resize', close)
       window.removeEventListener('blur', close)
-      window.removeEventListener('wheel', close)
+      window.removeEventListener('wheel', onWheel)
     }
   }, [onClose, closing])
 
@@ -112,17 +118,29 @@ function MenuSurface({ menu, closing, onClose }: { menu: OpenMenu; closing: bool
 
   return (
     <div ref={ref} key={sub ? 'sub' : 'top'} className="menu" role="menu" aria-label={title} style={style} data-state={closing ? 'closing' : 'open'} inert={closing} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
-      {title && <p className="menu-title">{title}</p>}
+      {title && (
+        <p className="menu-title">
+          {title}
+          {sub?.loading && <span className="spinner" />}
+        </p>
+      )}
       {items.length === 0 && <p className="menu-title">Nichts vorhanden</p>}
-      {items.map((item) => (
+      {items.map((item, i) => (
         <button
-          key={item.label}
+          // Two playlists may share a name.
+          key={`${i}:${item.label}`}
           type="button"
           role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
           aria-checked={item.checked}
           disabled={item.disabled}
           onClick={() => {
-            if (item.submenu) return setSub({ title: item.label, items: item.submenu })
+            if (item.submenu) {
+              const title = item.label
+              setSub({ title, items: item.submenu, loading: !!item.submenuLoad })
+              const settle = (loaded?: MenuItem[]): void => setSub((now) => (now?.title === title ? { title, items: loaded ?? now.items, loading: false } : now))
+              item.submenuLoad?.().then(settle, () => settle())
+              return
+            }
             onClose()
             item.onSelect?.()
           }}

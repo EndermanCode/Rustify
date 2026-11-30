@@ -89,7 +89,7 @@ describe('searchFromGql', () => {
 
 describe('lists', () => {
   it('maps the library and drops unknown entries', () => {
-    const data = { me: { libraryV3: { items: [{ item: { data: { uri: 'spotify:playlist:p', name: 'PL' } } }, { item: { data: { uri: 'spotify:show:s' } } }, {}] } } }
+    const data = { me: { libraryV3: { items: [{ item: { data: { uri: 'spotify:playlist:p', name: 'PL' } } }, { item: { data: { uri: 'spotify:show:s' } } }, { item: { __typename: 'NotFound', _uri: 'spotify:playlist:gone' } }, {}] } } }
     expect(libraryFromGql(data).map((e) => e.uri)).toEqual(['spotify:playlist:p'])
     expect(libraryFromGql(undefined)).toEqual([])
   })

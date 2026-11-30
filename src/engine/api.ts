@@ -3,6 +3,7 @@
 import { canvasRequest, clipUrlIn, retarget } from '../core/canvas'
 import { albumFromGql, artistFromGql, hasLiveDevice, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
 import { kindOf, type EngineApi, type PlayRequest, type RepeatMode } from '../core/protocol'
+import * as membership from './membership'
 import * as mutations from './mutations'
 import { navigate, nextAnswer, pageFetch, session, songElement } from './net'
 
@@ -368,12 +369,42 @@ export const api: EngineApi = {
 
   transferTo: (deviceId) => connect('connect/transfer', 'POST', { transfer_options: { restore_paused: 'restore' } }, deviceId),
 
-  playlistAdd: mutations.playlistAdd,
-  playlistRemove: mutations.playlistRemove,
+  async playlistAdd(playlistUri, trackUris) {
+    await mutations.playlistAdd(playlistUri, trackUris)
+    membership.noteAdded(playlistUri, trackUris)
+  },
+
+  async playlistRemove(playlistUri, items) {
+    // Without a uid every entry of the track is meant; naming the ones that are known is the surer way.
+    const exact = items.flatMap((item) => {
+      if (item.uid) return [item]
+      const uids = membership.uidsOf(playlistUri, item.uri)
+      return uids.length > 0 ? uids.map((uid) => ({ uri: item.uri, uid })) : [item]
+    })
+    await mutations.playlistRemove(playlistUri, exact)
+    membership.noteRemoved(playlistUri, items)
+  },
+
   likedAdd: mutations.likedAdd,
   likedRemove: mutations.likedRemove,
+  liked: mutations.liked,
+  containing: membership.containing,
 
   async logout() {
     location.href = 'https://accounts.spotify.com/logout?continue=' + encodeURIComponent('https://open.spotify.com/')
   }
 }
+
+membership.configure(async (uri, offset) => {
+  const list = playlistFromGql(
+    await gql('fetchPlaylist', routeOf(uri), (v) => {
+      v.uri = uri
+      v.offset = offset
+      v.limit = 100
+    }),
+    uri
+  )
+  // An answer the page fetched for some other playlist in the meantime must not be taken for this one.
+  if (list.uri !== uri) throw new Error('answer for another playlist')
+  return { tracks: list.tracks, total: list.total }
+})

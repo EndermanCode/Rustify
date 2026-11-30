@@ -13,7 +13,7 @@ Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne
 - Lange Listen laden beim Scrollen nach
 - Geräteauswahl (Spotify Connect), Lautstärke, Zufall, Wiederholen
 - Spielt ein anderes Gerät (Handy, Desktop-App), zeigt die App trotzdem Titel, Cover, Warteschlange und Lyrics und steuert es fern
-- Titel per Kontextmenü zu Playlists und Lieblingssongs hinzufügen, in der Liste selbst wieder entfernen
+- Titel per Kontextmenü zu Playlists und Lieblingssongs hinzufügen oder wieder entfernen; ein Häkchen zeigt, wo er schon ist. Plus-Knopf neben dem laufenden Titel für die Lieblingssongs
 - Uhr mit vier Stilen, drei Größen, Sekunden und Datum (Einstellungen → Uhr)
 - Mini-Player (kleines Fenster, immer im Vordergrund)
 - Symbol im Infobereich mit Wiedergabe-Befehlen; auf Wunsch läuft die Musik beim Schließen weiter
@@ -72,7 +72,7 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 | Ordner | Inhalt |
 | --- | --- |
 | `src/core` | Reine Logik mit Tests: Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Akzentfarbe |
-| `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists (`mutations.ts`), Diagnoselauf (`selftest.ts`) |
+| `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
 | `src/platform` | Verbindung der Oberfläche zur Engine, plus Beispiel-Engine für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles |
 | `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen |

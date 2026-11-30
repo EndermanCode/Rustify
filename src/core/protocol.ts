@@ -153,6 +153,13 @@ export interface EngineApi {
   /** Adds tracks to the liked songs. */
   likedAdd(trackUris: string[]): Promise<void>
   likedRemove(trackUris: string[]): Promise<void>
+  /** Whether each of the tracks is among the liked songs. */
+  liked(trackUris: string[]): Promise<boolean[]>
+  /**
+   * Which of these playlists already hold the track. A playlist that could not be looked through is
+   * missing from the answer.
+   */
+  containing(trackUri: string, playlistUris: string[]): Promise<Record<string, boolean>>
   logout(): Promise<void>
 }
 

@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import { formatTime, nextRepeat, type PlayerState } from '../../core/protocol'
 import { usePlayer } from '../player'
 import { ComputerIcon, DevicesIcon, MoonIcon, MuteIcon, NextIcon, NoteIcon, PauseIcon, PhoneIcon, PlayIcon, PrevIcon, RepeatIcon, ShuffleIcon, SpeakerIcon, VolumeIcon, VolumeLowIcon } from './icons'
+import { LikeButton } from './LikeButton'
 import { useMenu } from './Menu'
 import { Slider } from './Slider'
 
@@ -154,6 +155,7 @@ export function TransportBar({ state, position, onExpand }: Props) {
           <span className="row-sub">{track.artists}</span>
         </span>
       </button>
+      <LikeButton uri={track.uri} />
 
       <Transport state={state} />
 

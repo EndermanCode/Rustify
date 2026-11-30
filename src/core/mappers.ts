@@ -108,7 +108,8 @@ export function searchFromGql(top: Json, tracks: Json): SearchResults {
 }
 
 export function libraryFromGql(data: Json): Entity[] {
-  return (data?.me?.libraryV3?.items ?? []).map((entry: Json) => entityFromGql(entry?.item)).filter(notNull)
+  // An entry Spotify can no longer describe (a deleted playlist, say) arrives without a name.
+  return (data?.me?.libraryV3?.items ?? []).map((entry: Json) => entityFromGql(entry?.item)).filter(notNull).filter((entity: Entity) => entity.name.trim() !== '')
 }
 
 export function playlistFromGql(data: Json, uri: string): TrackList {
