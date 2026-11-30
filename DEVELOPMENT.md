@@ -65,6 +65,8 @@ Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: 
 
 Jeder Push auf `main` baut das Setup und veröffentlicht es als neues Release. Die Versionsnummer zählt dabei von selbst hoch: einen Patch-Schritt über dem neuesten Release (`scripts/next-version.mjs`). Für eine neue Minor- oder Major-Version trägt man sie in `src-tauri/tauri.conf.json` ein; ist sie höher als das neueste Release, gilt sie. Die Nummer wird nur für den Build gesetzt und nicht zurück ins Repository geschrieben.
 
+Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem anderen Branch als `main`) ergibt eine Vorabversion: die kommende stabile Nummer mit `-dev.N`, bei GitHub als Pre-release markiert. Die App bietet sie nur an, wenn in den Einstellungen unter *App → Updates* „Dev“ gewählt ist. Das stabile Release mit derselben Nummer ist neuer als alle seine Vorabversionen.
+
 ## Aufbau
 
 | Ordner | Inhalt |

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../platform/engine'
 import { rememberedLibrary } from './cache'
 import { Background } from './components/Background'
@@ -138,17 +138,23 @@ function useUpdate(): { version: string | null; installing: boolean; install(): 
   const [installing, setInstalling] = useState(false)
   // "Later" holds until the app is started the next time.
   const [dismissed, setDismissed] = useState(false)
+  const dev = useSettings().updateChannel === 'dev'
+  const started = useRef(false)
 
   useEffect(() => {
+    let stale = false
     // Not being able to look is nothing the user needs to hear about.
-    const check = (): void => void engine.shell.checkUpdate().then(setVersion, () => {})
-    const first = setTimeout(check, UPDATE_FIRST_CHECK_MS)
+    const check = (): void => void engine.shell.checkUpdate(dev).then((found) => !stale && setVersion(found), () => {})
+    // The start has more urgent things to do; a change of the channel is answered at once.
+    const first = setTimeout(check, started.current ? 0 : UPDATE_FIRST_CHECK_MS)
+    started.current = true
     const again = setInterval(check, UPDATE_CHECK_EVERY_MS)
     return () => {
+      stale = true
       clearTimeout(first)
       clearInterval(again)
     }
-  }, [])
+  }, [dev])
 
   return {
     version: dismissed ? null : version,

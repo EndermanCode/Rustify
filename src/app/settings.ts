@@ -23,10 +23,12 @@ export interface Settings {
   glass: number
   /** Closing the window keeps the music playing; the tray icon brings the window back. */
   closeToTray: boolean
+  /** Which releases the app offers as updates: only the stable ones, or the dev releases as well. */
+  updateChannel: 'stable' | 'dev'
 }
 
 const KEY = 'reskin.settings'
-const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, clipBackdrop: true, glass: 0, sidePanel: 'off', closeToTray: false }
+const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, clipBackdrop: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
 
 function load(): Settings {
   try {
