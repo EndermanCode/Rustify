@@ -61,8 +61,10 @@ jobs:
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
           echo "Version $VERSION"
 
+      # Der Bundler lädt NSIS bei jedem Lauf herunter; das scheitert gelegentlich ("hash mismatch").
+      # Ein zweiter Versuch baut nur noch den Installer, das Kompilierte bleibt erhalten.
       - name: Installer bauen
-        run: npm run build
+        run: npm run build || npm run build
 
       - name: Release veröffentlichen
         env:
