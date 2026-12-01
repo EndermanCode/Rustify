@@ -1,6 +1,7 @@
 // The user's preferences, kept in this window's local storage.
 
 import { useSyncExternalStore } from 'react'
+import type { Show } from '../core/rig'
 
 export interface Settings {
   showClock: boolean
@@ -15,10 +16,10 @@ export interface Settings {
   background: string | null
   /** What a wide window shows to the right of the browsing views. */
   sidePanel: 'off' | 'queue' | 'lyrics' | 'cover'
-  /** Show a track's looping video clip in Now Playing, in place of the cover and behind everything. */
+  /** Show a track's looping video clip on the screen in Now Playing, in place of the cover. */
   showClip: boolean
-  /** Also run the clip behind everything in Now Playing, not only in the card. */
-  clipBackdrop: boolean
+  /** How much the lights in Now Playing do: nothing, follow the music with restraint, or everything. Off until chosen. */
+  lightShow: Exclude<Show, 'still'>
   /** How clear the glass surfaces are: 0 is the frosted default, 1 is nearly clear glass. */
   glass: number
   /** Closing the window keeps the music playing; the tray icon brings the window back. */
@@ -28,7 +29,7 @@ export interface Settings {
 }
 
 const KEY = 'reskin.settings'
-const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, clipBackdrop: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
+const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, lightShow: 'off', glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
 
 function load(): Settings {
   try {

@@ -1,5 +1,5 @@
-// Full-window view: clock, cover, queue and synced lyrics. It is a sheet that rises from the dock and
-// can be dragged back down.
+// Full-window view, built like a concert stage: what is playing on a screen with its lyrics, the queue
+// as a setlist, lamps above. It is a sheet that rises from the dock and can be dragged back down.
 
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { activeIndex } from '../../core/lrc'
@@ -7,12 +7,15 @@ import { DJ_URI, upcoming, type Lyrics, type PlayerState, type Track } from '../
 import { project, rubberband, SPRINGS, velocityOf } from '../../core/spring'
 import { Clock } from '../components/Clock'
 import { NoteIcon } from '../components/icons'
+import { LikeButton } from '../components/LikeButton'
 import { Equalizer, Thumb, useTrackMenu } from '../components/lists'
 import { useMenu } from '../components/Menu'
-import { SpringValue } from '../motion'
+import { REDUCED_MOTION, SpringValue } from '../motion'
 import { useEngineData, usePlayer } from '../player'
 import { useCrossfade } from '../presence'
-import { useSettings } from '../settings'
+import { updateSettings, useSettings } from '../settings'
+import { LedBackdrop, LedPicture, Truss } from '../stage/LedWall'
+import { StageLights } from '../stage/StageLights'
 
 // Lines light up slightly early so the eye arrives before the voice.
 const LEAD_MS = 180
@@ -63,17 +66,34 @@ export function LyricsView({ lyrics, position, none }: { lyrics: Lyrics | null |
   )
 }
 
+/**
+ * One entry of the queue. A click on one that is still to come jumps ahead to it; `active` marks the
+ * track that is playing, which has nowhere to jump to.
+ */
 export function QueueRow({ track, active }: { track: Track; active?: boolean }) {
-  const { play } = usePlayer()
+  const { play, skipTo, pending } = usePlayer()
   const menu = useMenu()
   const trackMenu = useTrackMenu()
-  return (
-    <li className={active ? 'is-active' : undefined} onContextMenu={(e) => menu.openAt(e, trackMenu(track, () => play({ contextUri: track.uri })))}>
+  const waiting = !active && pending === track.uri
+  const content = (
+    <>
       <Thumb src={track.cover} />
       <span className="row-text">
         <span className="row-title">{track.name}</span>
         <span className="row-sub">{track.artists}</span>
       </span>
+      {waiting && <span className="spinner" role="status" aria-label="Lädt" />}
+    </>
+  )
+  return (
+    <li className={active ? 'is-active' : undefined} onContextMenu={(e) => menu.openAt(e, trackMenu(track, () => play({ contextUri: track.uri })))}>
+      {active ? (
+        <div className="queue-row">{content}</div>
+      ) : (
+        <button type="button" className="queue-row" title="Zu diesem Titel springen" aria-label={`Zu ${track.name} springen`} onClick={() => skipTo(track)}>
+          {content}
+        </button>
+      )}
     </li>
   )
 }
@@ -96,26 +116,6 @@ export function Cover({ src }: { src: string | null }) {
   )
 }
 
-/** The track's video clip, upright and larger than the cover it replaces. The cover shows until it runs. */
-function Clip({ src, cover, playing, onFail }: { src: string; cover: string | null; playing: boolean; onFail(): void }) {
-  const ref = useRef<HTMLVideoElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    if (playing) void el.play().catch(() => {})
-    else el.pause()
-  }, [playing])
-  return (
-    <div className="cover-figure">
-      {cover && <img className="art-glow" src={cover} alt="" aria-hidden="true" draggable={false} />}
-      <div className="cover-art">
-        {cover ? <img src={cover} alt="" draggable={false} /> : <NoteIcon size={72} />}
-        <video ref={ref} src={src} muted loop playsInline preload="auto" disablePictureInPicture onCanPlay={(e) => (e.currentTarget.dataset.ready = '')} onError={onFail} />
-      </div>
-    </div>
-  )
-}
-
 interface StageProps {
   state: PlayerState
   position: number
@@ -124,47 +124,82 @@ interface StageProps {
   onClipFail(): void
 }
 
+/** Turns the light show on and off without leaving Now Playing. The choice is kept like any other setting. */
+function ShowSwitch() {
+  const { lightShow } = useSettings()
+  const { notify } = usePlayer()
+  return (
+    <button
+      type="button"
+      className="show-switch"
+      role="switch"
+      aria-checked={lightShow !== 'off'}
+      onClick={() => {
+        if (!updateSettings({ lightShow: lightShow === 'off' ? 'full' : 'off' })) notify('Das konnte nicht gespeichert werden.')
+      }}
+    >
+      Lichtshow
+      <span className="switch" aria-hidden="true" />
+    </button>
+  )
+}
+
+/**
+ * The stage: a screen showing what is playing and its lyrics, the setlist beside it, a truss of lamps
+ * above and their light over everything.
+ */
 function Stage({ state, position, clip, onClipFail }: StageProps) {
   const settings = useSettings()
   const track = state.track!
   // What the DJ says has no lyrics to look up.
   const lyrics = useEngineData(state.djSpeaking ? null : `lyrics:${track.uri}`, (api) => api.lyrics(track.uri))
   const next = upcoming(state)
+  const video = useRef<HTMLVideoElement>(null)
 
   return (
-    <div className={`stage lyrics-${settings.lyricSize}${settings.showClock ? '' : ' no-clock'}`}>
-      {settings.showClock && <Clock />}
-      <aside className="queue" aria-label="Warteschlange">
-        <h2>Läuft gerade</h2>
-        <ul>
-          <QueueRow track={track} active />
-        </ul>
-        {state.contextUri === DJ_URI && <p className="queue-note">Der nächste Titel bleibt eine Überraschung.</p>}
-        {next.length > 0 && (
-          <>
-            <h2>Als Nächstes</h2>
-            <ul>
-              {next.slice(0, 12).map((t, i) => (
-                <QueueRow key={`${t.uid ?? t.uri}-${i}`} track={t} />
-              ))}
-            </ul>
-          </>
-        )}
-      </aside>
-      <section className={`cover-card${state.isPlaying ? '' : ' is-paused'}${clip ? ' has-clip' : ''}`} aria-label="Aktueller Titel">
-        {clip ? <Clip key={clip} src={clip} cover={track.cover} playing={state.isPlaying} onFail={onClipFail} /> : <Cover src={track.cover} />}
-        <div className="cover-meta swap-in" key={track.uri}>
-          {state.djSpeaking && (
-            <p className="cover-dj" role="status">
-              <Equalizer paused={!state.isPlaying} /> DJ Ben spricht
-            </p>
+    <div className={`stage lyrics-${settings.lyricSize}${settings.showClock ? '' : ' no-clock'}${clip ? ' has-clip' : ''}`} data-playing={state.isPlaying}>
+      <div className="stage-venue" aria-hidden="true" />
+      <Truss />
+      <div className="led-wall">
+        <LedBackdrop cover={track.cover} video={video} moving={state.isPlaying && !REDUCED_MOTION.matches} />
+        <aside className="queue setlist" aria-label="Warteschlange">
+          <h2>Auf der Bühne</h2>
+          <ul>
+            <QueueRow track={track} active />
+          </ul>
+          {state.contextUri === DJ_URI && <p className="queue-note">Der nächste Titel bleibt eine Überraschung.</p>}
+          {next.length > 0 && (
+            <>
+              <h2>Setlist</h2>
+              <ul>
+                {next.slice(0, 12).map((t, i) => (
+                  <QueueRow key={`${t.uid ?? t.uri}-${i}`} track={t} />
+                ))}
+              </ul>
+            </>
           )}
-          <h1 title={track.name}>{track.name}</h1>
-          <p title={track.artists}>{track.artists}</p>
-          {!state.activeHere && state.activeDevice && <p className="cover-device">Wiedergabe auf {state.activeDevice}</p>}
-        </div>
-      </section>
-      <LyricsView lyrics={state.djSpeaking ? null : lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} position={position} none={state.djSpeaking ? 'DJ Ben spricht gerade.' : undefined} />
+        </aside>
+        <section className="now" aria-label="Aktueller Titel">
+          <LedPicture cover={track.cover} clip={clip} playing={state.isPlaying} video={video} onClipFail={onClipFail} />
+          <div className="lower-third swap-in" key={track.uri}>
+            {state.djSpeaking && (
+              <p className="lower-dj" role="status">
+                <Equalizer paused={!state.isPlaying} /> DJ Ben spricht
+              </p>
+            )}
+            <div className="lower-title">
+              <h1 title={track.name}>{track.name}</h1>
+              <LikeButton uri={track.uri} size={22} />
+            </div>
+            <p title={track.artists}>{track.artists}</p>
+            {!state.activeHere && state.activeDevice && <p className="lower-device">Wiedergabe auf {state.activeDevice}</p>}
+          </div>
+        </section>
+        {settings.showClock && <Clock />}
+        <LyricsView lyrics={state.djSpeaking ? null : lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} position={position} none={state.djSpeaking ? 'DJ Ben spricht gerade.' : undefined} />
+      </div>
+      {settings.lightShow !== 'off' && <StageLights />}
+      <ShowSwitch />
     </div>
   )
 }

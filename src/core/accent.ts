@@ -37,12 +37,21 @@ function hslToRgb(h: number, s: number, l: number): Rgb {
   }
 }
 
+/** Hues closer together than this read as the same colour of light. */
+const MIN_HUE_APART = 45
+/** A second colour has to cover at least this share of what the main one covers. */
+const MIN_SHARE = 0.12
+const LIGHTNESS = 0.66
+
+const hueDistance = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180)
+
 /**
- * Picks the dominant vivid hue of an image and returns it at a lightness that
- * stays readable on a dark backdrop. Greyscale images yield a neutral off-white.
+ * Picks up to three vivid hues of an image, the dominant one first, at a lightness that stays readable
+ * on a dark backdrop. An image with fewer colours gets neighbours of its main one; a greyscale image
+ * yields a neutral off-white with a warm and a cool white beside it.
  * @param pixels RGBA bytes, 4 per pixel
  */
-export function pickAccent(pixels: ArrayLike<number>): Rgb {
+export function pickPalette(pixels: ArrayLike<number>): [Rgb, Rgb, Rgb] {
   const weight = new Array<number>(HUE_BINS).fill(0)
   const sumX = new Array<number>(HUE_BINS).fill(0)
   const sumY = new Array<number>(HUE_BINS).fill(0)
@@ -64,12 +73,24 @@ export function pickAccent(pixels: ArrayLike<number>): Rgb {
     total += w
   }
 
-  if (count === 0 || total / count < 0.02) return NEUTRAL
+  if (count === 0 || total / count < 0.02) return [NEUTRAL, { r: 255, g: 214, b: 170 }, { r: 176, g: 204, b: 255 }]
 
-  let best = 0
-  for (let i = 1; i < HUE_BINS; i++) if (weight[i] > weight[best]) best = i
-
-  const hue = ((Math.atan2(sumY[best], sumX[best]) * 180) / Math.PI + 360) % 360
-  const sat = Math.min(0.95, Math.max(0.6, sumS[best] / weight[best]))
-  return hslToRgb(hue, sat, 0.66)
+  const order = weight.map((_, i) => i).sort((a, b) => weight[b] - weight[a])
+  const picked: { hue: number; sat: number }[] = []
+  for (const bin of order) {
+    if (picked.length === 3 || weight[bin] < weight[order[0]] * MIN_SHARE) break
+    const hue = ((Math.atan2(sumY[bin], sumX[bin]) * 180) / Math.PI + 360) % 360
+    if (picked.some((p) => hueDistance(p.hue, hue) < MIN_HUE_APART)) continue
+    picked.push({ hue, sat: Math.min(0.95, Math.max(0.6, sumS[bin] / weight[bin])) })
+  }
+  // One colour alone makes a flat stage; its neighbours on the colour wheel go with it.
+  for (const shift of [40, -40]) {
+    const hue = (picked[0].hue + shift + 360) % 360
+    if (picked.length < 3 && picked.every((p) => hueDistance(p.hue, hue) >= MIN_HUE_APART / 2)) picked.push({ hue, sat: picked[0].sat })
+  }
+  const [a, b, c] = picked.map((p) => hslToRgb(p.hue, p.sat, LIGHTNESS))
+  return [a, b, c]
 }
+
+/** The dominant vivid hue of an image; see `pickPalette`. */
+export const pickAccent = (pixels: ArrayLike<number>): Rgb => pickPalette(pixels)[0]

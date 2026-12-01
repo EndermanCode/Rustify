@@ -108,7 +108,8 @@ export function searchFromGql(top: Json, tracks: Json): SearchResults {
 }
 
 export function libraryFromGql(data: Json): Entity[] {
-  return (data?.me?.libraryV3?.items ?? []).map((entry: Json) => entityFromGql(entry?.item)).filter(notNull)
+  // An entry Spotify can no longer describe (a deleted playlist, say) arrives without a name.
+  return (data?.me?.libraryV3?.items ?? []).map((entry: Json) => entityFromGql(entry?.item)).filter(notNull).filter((entity: Entity) => entity.name.trim() !== '')
 }
 
 export function playlistFromGql(data: Json, uri: string): TrackList {
@@ -123,6 +124,7 @@ export function playlistFromGql(data: Json, uri: string): TrackList {
     image: pickImage(list.images?.items?.[0]?.sources),
     tracks: items.map((item) => trackFromGql(item?.itemV2?.data, {}, item?.uid)).filter(notNull),
     total: list.content?.totalCount ?? items.length,
+    covered: items.length,
     editable: canEdit(list)
   }
 }
@@ -140,7 +142,8 @@ export function albumFromGql(data: Json): TrackList {
     subtitle: [artistNames(album.artists), year].filter(Boolean).join(' · '),
     image: cover,
     tracks: items.map((item) => trackFromGql(item?.track, { cover, album: album.name, albumUri: album.uri }, item?.uid)).filter(notNull),
-    total: album.tracksV2?.totalCount ?? items.length
+    total: album.tracksV2?.totalCount ?? items.length,
+    covered: items.length
   }
 }
 
@@ -232,7 +235,8 @@ function trackFromCluster(entry: Json, fallbackDuration?: unknown): Track | null
     albumUri: meta.album_uri,
     cover: imageUrl(meta.image_large_url) ?? imageUrl(meta.image_url) ?? imageUrl(meta.image_small_url),
     durationMs: Number(meta.duration ?? fallbackDuration) || 0,
-    ...(entry.provider === 'queue' || meta.is_queued === 'true' ? { queued: true } : {})
+    ...(entry.provider === 'queue' || meta.is_queued === 'true' ? { queued: true } : {}),
+    ...(typeof entry.provider === 'string' ? { provider: entry.provider } : {})
   }
 }
 
@@ -294,6 +298,12 @@ export function devicesFromCluster(cluster: Json, ownDevice: string | null): Dev
 
 const MAX_QUEUE = 50
 
+/** Whether the device the shared state calls active still exists. If not, nothing is playing anywhere. */
+export function hasLiveDevice(cluster: Json, ownDevice: string | null): boolean {
+  const active: string | null = cluster?.active_device_id || null
+  return active !== null && (active === ownDevice || !!cluster?.devices?.[active])
+}
+
 /**
  * @param cluster Spotify's "connect state": the playback state shared by all of the user's devices
  * @param ownDevice this app's device id
@@ -301,12 +311,13 @@ const MAX_QUEUE = 50
  */
 export function stateFromCluster(cluster: Json, ownDevice: string | null, now: number): PlayerState {
   const ps = cluster?.player_state ?? {}
-  const isPlaying = ps.is_playing === true && ps.is_paused !== true
+  const active: string | null = cluster?.active_device_id || null
+  const device = active ? (cluster?.devices?.[active] ?? null) : null
+  // After the app was closed mid-track, Spotify keeps saying "playing" for a device that is gone.
+  const isPlaying = ps.is_playing === true && ps.is_paused !== true && hasLiveDevice(cluster, ownDevice)
   // The position is valid at the server's `timestamp`; the server's own clock tells how stale it is,
   // which avoids depending on this machine's clock being in sync with Spotify's.
   const age = isPlaying ? Math.max(0, Number(cluster?.server_timestamp_ms ?? ps.timestamp) - Number(ps.timestamp)) : 0
-  const active: string | null = cluster?.active_device_id || null
-  const device = active ? cluster?.devices?.[active] : null
   const options = ps.options ?? {}
   const djSpeaking = ps.context_uri === DJ_URI && isNarration(ps.track)
   return {
