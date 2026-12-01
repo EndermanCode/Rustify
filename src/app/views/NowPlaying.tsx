@@ -171,8 +171,8 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
           {next.length > 0 && (
             <>
               <h2>Setlist</h2>
-              <ul>
-                {next.slice(0, 12).map((t, i) => (
+              <ul className="setlist-scroll">
+                {next.slice(0, 50).map((t, i) => (
                   <QueueRow key={`${t.uid ?? t.uri}-${i}`} track={t} />
                 ))}
               </ul>
@@ -259,7 +259,7 @@ function Sheet({ open, onClose, children }: SheetProps) {
   )
 
   const onPointerDown = (e: PointerEvent<HTMLElement>): void => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('button, a, input, [role="slider"], .lyrics-plain')) return
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button, a, input, [role="slider"], .lyrics-plain, .setlist-scroll')) return
     drag.current = { startY: e.clientY, startClosed: spring.current!.x, active: false, samples: [[e.clientY, e.timeStamp]] }
   }
   const onPointerMove = (e: PointerEvent<HTMLElement>): void => {

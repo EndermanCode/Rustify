@@ -179,7 +179,29 @@
 
 .setlist {
   grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  /* The scrollbar of the list hangs out into the gap beside it, so its rows stay as wide as the one above. */
+  overflow: visible;
+  mask-image: none;
   text-shadow: 0 1px 8px rgb(0 0 0 / 0.6);
+}
+
+.setlist > * {
+  flex: none;
+}
+
+/* What is on stage stays put; the tracks to come scroll below it. The room at the end lets the last
+   one be scrolled clear of the fade. */
+.setlist-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-right: -12px;
+  padding: 0 2px 36px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  mask-image: linear-gradient(180deg, #000 calc(100% - 40px), transparent);
 }
 
 .now {
