@@ -20,9 +20,6 @@ declare global {
 }
 
 const FLAGS = '__RUSTIFY_FLAGS__'
-/** How many upcoming tracks get their details loaded; the UI shows about this many. */
-const DETAILED_QUEUE = 14
-
 function start(): void {
   // Only the top document of Spotify's own pages; never iframes, never twice.
   if (window.top !== window || window.__rustifyEngine) return
@@ -55,7 +52,8 @@ function start(): void {
     const now = Date.now()
     const next = stateFromCluster(session.cluster, session.deviceId, now)
     // The state of another device names tracks by uri only; titles and covers are loaded separately.
-    const bare = [next.track, ...next.queue.slice(0, DETAILED_QUEUE)].filter((t): t is Track => !!t && t.uri.startsWith('spotify:track:') && (!t.name || !t.cover))
+    // The whole queue is asked for, nearest track first: the lists in the UI scroll through all of it.
+    const bare = [next.track, ...next.queue].filter((t): t is Track => !!t && t.uri.startsWith('spotify:track:') && (!t.name || !t.cover))
     if (bare.length > 0) meta.want(bare.map((t) => t.uri))
     if (next.track) next.track = completeTrack(next.track, meta.lookup(next.track.uri))
     next.queue = next.queue.map((t) => completeTrack(t, meta.lookup(t.uri)))

@@ -153,7 +153,8 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
   const track = state.track!
   // What the DJ says has no lyrics to look up.
   const lyrics = useEngineData(state.djSpeaking ? null : `lyrics:${track.uri}`, (api) => api.lyrics(track.uri))
-  const next = upcoming(state)
+  // A track whose title has not arrived yet would be an empty row; it joins the list once it has one.
+  const next = upcoming(state).filter((t) => t.name)
   const video = useRef<HTMLVideoElement>(null)
 
   return (

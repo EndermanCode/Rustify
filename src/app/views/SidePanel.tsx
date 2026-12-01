@@ -15,7 +15,8 @@ function PanelLyrics({ uri, position }: { uri: string; position: number }) {
 
 export function SidePanel({ kind, state, position }: { kind: Exclude<Settings['sidePanel'], 'off'>; state: PlayerState; position: number }) {
   const track = state.track!
-  const next = upcoming(state)
+  // A track whose title has not arrived yet would be an empty row; it joins the list once it has one.
+  const next = upcoming(state).filter((t) => t.name)
   const upNext = (limit: number) => (
     <>
       {state.contextUri === DJ_URI && <p className="queue-note">Der nächste Titel bleibt eine Überraschung.</p>}
