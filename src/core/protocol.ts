@@ -7,6 +7,11 @@ export interface Track {
   name: string
   artists: string
   artistUri?: string
+  /**
+   * The artists one by one, each with its page where Spotify named it; `artists` is their names
+   * joined. Missing where only the joined names are known, as for what another device plays.
+   */
+  artistList?: Artist[]
   album: string
   albumUri?: string
   cover: string | null
@@ -17,6 +22,11 @@ export interface Track {
   queued?: boolean
   /** In the queue: where Spotify says the entry comes from ("context", "queue", "autoplay"). */
   provider?: string
+}
+
+export interface Artist {
+  name: string
+  uri?: string
 }
 
 /** What tells one entry of the queue from the others. */

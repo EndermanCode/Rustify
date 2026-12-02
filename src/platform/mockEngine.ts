@@ -39,6 +39,8 @@ const tracks: Track[] = TITLES.map(([name, artists], i) => ({
   name,
   artists,
   artistUri: `spotify:artist:mock${i % 5}`,
+  // Every other track has a second artist, the way a feature does.
+  ...(i % 2 === 1 ? { artistList: [{ name: artists, uri: `spotify:artist:mock${i % 5}` }, { name: 'Mara', uri: 'spotify:artist:mock9' }] } : {}),
   album: `Album ${i + 1}`,
   albumUri: `spotify:album:mock${i % 4}`,
   cover: cover(i),

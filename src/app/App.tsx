@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../platform/engine'
 import { rememberedLibrary } from './cache'
 import { Background } from './components/Background'
-import { inFilter, LIBRARY_FILTERS, setLibraryFilter, setSearchText, useLibraryFilter, useSearchText } from './browse'
+import { FOCUS_LIST_SEARCH, FOCUS_SEARCH, inFilter, LIBRARY_FILTERS, setLibraryFilter, setSearchText, useLibraryFilter, useSearchText } from './browse'
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, GearIcon, LibraryIcon, MiniPlayerIcon, NoteIcon, SearchIcon, WarningIcon } from './components/icons'
 import type { Entity } from '../core/protocol'
 import { smallArt, Thumb } from './components/lists'
@@ -185,9 +185,6 @@ function SearchBox({ onSearch }: { onSearch(): void }) {
   )
 }
 
-/** Sent to the window to put the cursor into the search field. */
-const FOCUS_SEARCH = 'rustify:focus-search'
-
 /** A short message at the bottom of the window. It leaves the way it came, so it stays for the length of its exit. */
 function ToastView() {
   const toast = usePlayerValue((data) => data.toast)
@@ -343,6 +340,8 @@ function Shell() {
     }
     if (!loggedIn) return
     if (ctrl && key === 'k') return done(), setNowPlaying(false), void setTimeout(() => window.dispatchEvent(new Event(FOCUS_SEARCH)))
+    // Only where a list is open is there anything listening for it.
+    if (ctrl && key === 'f' && !sheetOpen) return done(), void window.dispatchEvent(new Event(FOCUS_LIST_SEARCH))
     if (ctrl && key === 'l') return done(), setNowPlaying((v) => !v)
     if (ctrl && key === 'm') return done(), setMini(!mini)
     if (ctrl && key === ',') return done(), setSettingsOpen((v) => !v)

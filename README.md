@@ -10,6 +10,7 @@ Du meldest dich ganz normal mit deinem Spotify-Konto an. Ein Developer-Konto ode
 
 - **Now Playing als Bühne:** Cover oder Video-Clip auf einer LED-Leinwand, die Lyrics groß daneben, die Warteschlange als Setlist, in der ein Klick direkt zu einem Titel springt – in einer Ansicht, die aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt
 - **Stöbern:** Suche, Bibliothek, Playlists, Alben und Künstlerseiten, mit Zurück/Vor
+- **In Listen suchen:** ein Suchfeld in jeder Playlist und jedem Album findet Titel nach Name, Künstler oder Album – auch in langen Listen, die dafür ganz geladen werden
 - **Playlists pflegen:** Titel per Rechtsklick zu Playlists und Lieblingssongs hinzufügen und wieder entfernen
 - **Spotify Connect:** Wiedergabe auf ein anderes Gerät legen – oder Handy und Desktop-App von hier aus fernsteuern, samt Titel, Cover, Warteschlange und Lyrics
 - **Mini-Player:** kleines Fenster, das immer im Vordergrund bleibt
@@ -47,6 +48,7 @@ macOS und Linux werden nicht unterstützt.
 | Strg + ↑ / ↓ | Lauter / leiser |
 | M | Stumm |
 | Strg + K | Suche |
+| Strg + F | In der geöffneten Playlist oder im Album suchen |
 | Strg + L | Now Playing ein / aus |
 | Strg + M | Mini-Player |
 | Alt + ← / → | Zurück / vor |

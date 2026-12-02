@@ -23,6 +23,10 @@ export const setSearchText = (search: string): void => store.set({ search })
 export const useLibraryFilter = (): LibraryFilter => useSyncExternalStore(store.subscribe, () => store.get().filter)
 export const setLibraryFilter = (filter: LibraryFilter): void => store.set({ filter })
 
+/** Sent to the window to put the cursor into the search field, or into the field that searches the open list. */
+export const FOCUS_SEARCH = 'rustify:focus-search'
+export const FOCUS_LIST_SEARCH = 'rustify:focus-list-search'
+
 /** Whether an entry of the library belongs to the part being shown. The liked songs count as a playlist. */
 export const inFilter = (item: Entity, filter: LibraryFilter): boolean =>
   filter === 'all' || (filter === 'playlists' ? item.kind === 'playlist' || item.kind === 'collection' : filter === 'albums' ? item.kind === 'album' : item.kind === 'artist')

@@ -3,7 +3,7 @@
 // field yields an empty value, never an exception.
 
 import { hexToId } from './ids'
-import { DJ_URI, kindOf, type ArtistPage, type Device, type Entity, type Lyrics, type PlayerState, type SearchResults, type Track, type TrackList } from './protocol'
+import { DJ_URI, kindOf, type Artist, type ArtistPage, type Device, type Entity, type Lyrics, type PlayerState, type SearchResults, type Track, type TrackList } from './protocol'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any
@@ -38,6 +38,14 @@ function thumbOf(sources: Json, main: string | null): { thumb?: string } {
   return small && small !== main ? { thumb: small } : {}
 }
 
+/** The artists one by one, for linking each to its page; nothing if none of them has one. */
+function artistList(artists: Json): { artistList?: Artist[] } {
+  const list: Artist[] = (artists?.items ?? [])
+    .filter((a: Json) => a?.profile?.name)
+    .map((a: Json) => ({ name: a.profile.name, ...(typeof a.uri === 'string' ? { uri: a.uri } : {}) }))
+  return list.some((artist) => artist.uri) ? { artistList: list } : {}
+}
+
 const artistNames = (artists: Json): string =>
   (artists?.items ?? [])
     .map((a: Json) => a?.profile?.name)
@@ -54,6 +62,7 @@ export function trackFromGql(data: Json, fallback: { cover?: string | null; albu
     name: data.name ?? '',
     artists: artistNames(data.artists),
     artistUri: data.artists?.items?.[0]?.uri,
+    ...artistList(data.artists),
     album: album?.name ?? fallback.album ?? '',
     albumUri: album?.uri ?? fallback.albumUri,
     cover: cover ?? fallback.cover ?? null,

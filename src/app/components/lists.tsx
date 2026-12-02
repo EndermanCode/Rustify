@@ -1,6 +1,6 @@
 // Shared building blocks for lists of tracks and cards of albums, artists and playlists.
 
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
+import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import { formatTime, kindOf, type Entity, type Track } from '../../core/protocol'
 import { keyed } from '../../core/share'
 import { engine } from '../../platform/engine'
@@ -109,6 +109,31 @@ export function useTrackMenu(): (track: Track, play: () => void) => MenuItem[] {
   )
 }
 
+/**
+ * The artists of a track, each leading to its page, and the album likewise. Plain text where Spotify
+ * named no page to go to.
+ */
+function ArtistLinks({ track }: { track: Track }) {
+  const { open } = useNav()
+  const artists = track.artistList ?? (track.artistUri ? [{ name: track.artists, uri: track.artistUri }] : null)
+  if (!artists) return <>{track.artists}</>
+  return artists.map((artist, i) => (
+    <Fragment key={i}>
+      {i > 0 && ', '}
+      {artist.uri ? <PageLink uri={artist.uri} label={`Zu ${artist.name}`} text={artist.name} open={open} /> : artist.name}
+    </Fragment>
+  ))
+}
+
+function PageLink({ uri, label, text, open }: { uri: string; label: string; text: string; open(uri: string): void }) {
+  return (
+    // A double click on a row plays it; one on a name in it must not.
+    <button type="button" className="row-link" title={label} onClick={() => open(uri)} onDoubleClick={(e) => e.stopPropagation()} {...aheadOnHover(uri)}>
+      {text}
+    </button>
+  )
+}
+
 interface TrackRowsProps {
   tracks: Track[]
   /** Called when a row is activated; the caller decides in which context the track plays. */
@@ -117,11 +142,19 @@ interface TrackRowsProps {
   numbered?: boolean
   /** Further menu entries for a row, e.g. removing it from the list being shown. */
   menuExtra?(track: Track, index: number): MenuItem[]
+  /**
+   * Where each row is in the list it comes from, if the rows are only some of it, as after a search.
+   * It is the number a row shows, and the index `onPlay` and `menuExtra` are given.
+   */
+  places?: number[]
 }
 
 interface TrackRowProps {
   track: Track
+  /** Which row this is of the ones shown. */
   index: number
+  /** Where the track is in its list. */
+  place: number
   showAlbum?: boolean
   numbered?: boolean
   onPlay(index: number): void
@@ -132,8 +165,9 @@ interface TrackRowProps {
  * One row of a track list. It finds out by itself whether it is the track playing, so that a change
  * of track draws two rows again and not the whole list; for that, what it is handed has to stay the same.
  */
-const TrackRow = memo(function TrackRow({ track, index, showAlbum, numbered, onPlay, menuOf }: TrackRowProps) {
+const TrackRow = memo(function TrackRow({ track, index, place, showAlbum, numbered, onPlay, menuOf }: TrackRowProps) {
   const menu = useMenu()
+  const { open } = useNav()
   const mark = usePlayMark(track.uri)
   const isPending = useIsPending(track.uri)
   const isCurrent = mark > 0
@@ -147,14 +181,16 @@ const TrackRow = memo(function TrackRow({ track, index, showAlbum, numbered, onP
       onContextMenu={(e) => menu.openAt(e, menuOf(index))}
     >
       <button type="button" className="track-lead" aria-label={isPlaying ? `${track.name} pausieren` : `${track.name} abspielen`} onClick={() => (isCurrent ? toggle() : onPlay(index))} onDoubleClick={(e) => e.stopPropagation()}>
-        {numbered ? <span className="track-number">{index + 1}</span> : <Thumb src={smallArt(track.cover, track.thumb)} />}
+        {numbered ? <span className="track-number">{place + 1}</span> : <Thumb src={smallArt(track.cover, track.thumb)} />}
         <span className="track-state">{isPending ? <span className="spinner" /> : isCurrent ? <Equalizer paused={!isPlaying} /> : <PlayIcon size={16} />}</span>
       </button>
       <span className="row-text">
         <span className="row-title">{track.name}</span>
-        <span className="row-sub">{track.artists}</span>
+        <span className="row-sub">
+          <ArtistLinks track={track} />
+        </span>
       </span>
-      {showAlbum && <span className="track-album">{track.album}</span>}
+      {showAlbum && <span className="track-album">{track.albumUri && track.album ? <PageLink uri={track.albumUri} label={`Zum Album ${track.album}`} text={track.album} open={open} /> : track.album}</span>}
       <span className="track-time">{formatTime(track.durationMs)}</span>
       <button type="button" className="icon-btn is-small track-more" aria-label={`Mehr zu ${track.name}`} onClick={(e) => menu.openFrom(e.currentTarget, menuOf(index))}>
         <MoreIcon size={18} />
@@ -163,26 +199,27 @@ const TrackRow = memo(function TrackRow({ track, index, showAlbum, numbered, onP
   )
 })
 
-export function TrackRows({ tracks, onPlay, showAlbum, numbered, menuExtra }: TrackRowsProps) {
+export function TrackRows({ tracks, onPlay, showAlbum, numbered, menuExtra, places }: TrackRowsProps) {
   const trackMenu = useTrackMenu()
   // The rows are handed functions that never change and that look up here what is current.
-  const latest = useRef({ tracks, onPlay, menuExtra, trackMenu })
-  latest.current = { tracks, onPlay, menuExtra, trackMenu }
+  const latest = useRef({ tracks, onPlay, menuExtra, trackMenu, places })
+  latest.current = { tracks, onPlay, menuExtra, trackMenu, places }
   const playAt = useCallback((index: number): void => {
     const now = latest.current
-    now.onPlay(now.tracks[index], index)
+    now.onPlay(now.tracks[index], now.places?.[index] ?? index)
   }, [])
   const menuAt = useCallback((index: number): MenuItem[] => {
     const now = latest.current
     const track = now.tracks[index]
-    return [...now.trackMenu(track, () => now.onPlay(track, index)), ...(now.menuExtra?.(track, index) ?? [])]
+    const place = now.places?.[index] ?? index
+    return [...now.trackMenu(track, () => now.onPlay(track, place)), ...(now.menuExtra?.(track, place) ?? [])]
   }, [])
 
   return (
     <div className={`track-list${showAlbum ? ' has-album' : ''}`}>
       <ol className="tracks">
         {keyed(tracks).map(([key, track], i) => (
-          <TrackRow key={key} track={track} index={i} showAlbum={showAlbum} numbered={numbered} onPlay={playAt} menuOf={menuAt} />
+          <TrackRow key={key} track={track} index={i} place={places?.[i] ?? i} showAlbum={showAlbum} numbered={numbered} onPlay={playAt} menuOf={menuAt} />
         ))}
       </ol>
     </div>

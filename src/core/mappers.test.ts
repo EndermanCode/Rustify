@@ -24,12 +24,19 @@ describe('trackFromGql', () => {
       name: 'Song t1',
       artists: 'One, Two',
       artistUri: 'spotify:artist:a1',
+      artistList: [{ name: 'One', uri: 'spotify:artist:a1' }, { name: 'Two' }],
       album: 'Album',
       albumUri: 'spotify:album:al1',
       cover: 'mid',
       thumb: 'small',
       durationMs: 200_000
     })
+  })
+
+  it('names no artists one by one where none of them has a page', () => {
+    const t = trackFromGql(gqlTrack('t1', { artists: { items: [{ profile: { name: 'One' } }] } }))!
+    expect(t.artists).toBe('One')
+    expect('artistList' in t).toBe(false)
   })
 
   it('offers no small cover where there is only one picture, or none', () => {

@@ -59,6 +59,7 @@ const SHORTCUTS: [string, string][] = [
   ['Strg + ↑ / ↓', 'Lauter / leiser'],
   ['M', 'Stumm'],
   ['Strg + K', 'Suche'],
+  ['Strg + F', 'In der geöffneten Liste suchen'],
   ['Strg + L', 'Now Playing ein / aus'],
   ['Strg + M', 'Mini-Player'],
   ['Alt + ← / →', 'Zurück / vor'],

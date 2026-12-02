@@ -1,11 +1,12 @@
 // The browsing views: search, library, track lists (playlist / album / liked songs) and artist pages.
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { find } from '../../core/find'
 import { hasMore, withoutEntry, withPage } from '../../core/paging'
 import { DJ_URI, type Track, type TrackList } from '../../core/protocol'
 import { engine } from '../../platform/engine'
-import { NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
-import { inFilter, LIBRARY_FILTERS, setLibraryFilter, useLibraryFilter, useSearchText } from '../browse'
+import { CloseIcon, NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
+import { FOCUS_LIST_SEARCH, inFilter, LIBRARY_FILTERS, setLibraryFilter, useLibraryFilter, useSearchText } from '../browse'
 import { cache } from '../cache'
 import { Art, Cards, Empty, Loading, TrackRows } from '../components/lists'
 import { Segmented } from '../components/Segmented'
@@ -87,7 +88,8 @@ export function LibraryView() {
   )
 }
 
-function Header({ image, round, kicker, title, subtitle, onPlay, pending, playing }: { image: string | null; round?: boolean; kicker: string; title: string; subtitle: string; onPlay?(): void; pending?: boolean; playing?: boolean }) {
+/** @param tools stands beside the play button, e.g. the field that searches the list */
+function Header({ image, round, kicker, title, subtitle, onPlay, pending, playing, tools }: { image: string | null; round?: boolean; kicker: string; title: string; subtitle: string; onPlay?(): void; pending?: boolean; playing?: boolean; tools?: ReactNode }) {
   return (
     <header className="view-header">
       <span className={`view-figure${round ? ' is-round' : ''}`}>
@@ -99,20 +101,25 @@ function Header({ image, round, kicker, title, subtitle, onPlay, pending, playin
         <p className="kicker">{kicker}</p>
         <h1>{title}</h1>
         {subtitle && <p className="view-sub">{subtitle}</p>}
-        {onPlay && (
-          <button type="button" className="play-cta" onClick={onPlay}>
-            <span className="play-cta-icon">
-              {pending ? (
-                <span className="spinner" />
-              ) : (
-                <span className="morph" data-on={playing === true}>
-                  <PauseIcon size={18} />
-                  <PlayIcon size={18} />
+        {(onPlay || tools) && (
+          <div className="view-actions">
+            {onPlay && (
+              <button type="button" className="play-cta" onClick={onPlay}>
+                <span className="play-cta-icon">
+                  {pending ? (
+                    <span className="spinner" />
+                  ) : (
+                    <span className="morph" data-on={playing === true}>
+                      <PauseIcon size={18} />
+                      <PlayIcon size={18} />
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-            {playing ? 'Pause' : 'Abspielen'}
-          </button>
+                {playing ? 'Pause' : 'Abspielen'}
+              </button>
+            )}
+            {tools}
+          </div>
         )}
       </div>
     </header>
@@ -127,8 +134,10 @@ const MORE_RETRY_MS = 1500
 /**
  * Loads the rest of a long list stretch by stretch, shortly before its end scrolls into view. What
  * arrives goes to where the list is kept, so it is still there when the list is opened again.
+ * @param all loads every stretch there is, one after the other, without waiting to be scrolled to: a
+ *   search through the list has to look at all of it
  */
-function useMoreTracks(list: TrackList | null): { state: 'idle' | 'loading' | 'done' | 'error'; sentinel: RefObject<HTMLDivElement | null>; retry(): void } {
+function useMoreTracks(list: TrackList | null, all = false): { state: 'idle' | 'loading' | 'done' | 'error'; sentinel: RefObject<HTMLDivElement | null>; retry(): void } {
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
   const sentinel = useRef<HTMLDivElement>(null)
   const failed = useRef(0)
@@ -163,6 +172,10 @@ function useMoreTracks(list: TrackList | null): { state: 'idle' | 'loading' | 'd
     return () => observer.disconnect()
   }, [more, state, list?.covered])
 
+  useEffect(() => {
+    if (all && more && state === 'idle') loadRef.current()
+  }, [all, more, state, list?.covered])
+
   return {
     state: more ? state : 'done',
     sentinel,
@@ -172,6 +185,55 @@ function useMoreTracks(list: TrackList | null): { state: 'idle' | 'loading' | 'd
     }
   }
 }
+
+/** The field that searches the list being shown. Ctrl+F leads here; Escape empties it, and leaves it once it is empty. */
+function ListSearch({ value, onChange, label }: { value: string; onChange(value: string): void; label: string }) {
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const focus = (): void => {
+      input.current?.focus()
+      input.current?.select()
+    }
+    window.addEventListener(FOCUS_LIST_SEARCH, focus)
+    return () => window.removeEventListener(FOCUS_LIST_SEARCH, focus)
+  }, [])
+
+  return (
+    <label className="search-input list-search">
+      <SearchIcon size={16} />
+      <input
+        ref={input}
+        value={value}
+        placeholder={label}
+        aria-label={label}
+        spellCheck={false}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return
+          // Handled here: it must not also close what is behind the field.
+          e.stopPropagation()
+          if (value) onChange('')
+          else e.currentTarget.blur()
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          className="icon-btn is-small"
+          aria-label="Suche leeren"
+          onClick={() => {
+            onChange('')
+            input.current?.focus()
+          }}
+        >
+          <CloseIcon size={14} />
+        </button>
+      )}
+    </label>
+  )
+}
+
+const NO_TRACKS: Track[] = []
 
 export function ListView({ uri }: { uri: string }) {
   const isAlbum = uri.startsWith('spotify:album:')
@@ -187,11 +249,15 @@ export function ListView({ uri }: { uri: string }) {
       : isDj && result.status === 'error'
         ? { uri, contextUri: uri, kind: 'playlist', name: dj?.name || 'DJ', subtitle: dj?.subtitle ?? '', image: dj?.image ?? null, tracks: [], total: 0, covered: 0, editable: false }
         : null
-  const more = useMoreTracks(list)
+  const [query, setQuery] = useState('')
+  const searching = query.trim() !== ''
+  // A search looks through the whole list, so the rest of it is fetched as soon as one is typed.
+  const more = useMoreTracks(list, searching)
+  const tracks = list?.tracks ?? NO_TRACKS
+  const found = useMemo(() => find(tracks, query), [tracks, query])
   const mark = useContextMark(list?.contextUri ?? null)
   const pending = useIsPending(list?.contextUri ?? null)
   if (!list) return <div className="view">{result.status !== 'ready' && <Loading result={result} shape="page" />}</div>
-  const tracks = list.tracks
   const liked = list.kind === 'collection'
   const isCurrent = mark > 0
   // Spotify's own lists that arrive without titles are put together only once they play.
@@ -220,20 +286,37 @@ export function ListView({ uri }: { uri: string }) {
         playing={mark === 2}
         // The list that is already running is paused and resumed here, not started over.
         onPlay={tracks.length > 0 || live ? () => (isCurrent ? toggle() : play({ contextUri: list.contextUri })) : undefined}
+        tools={tracks.length > 0 && <ListSearch value={query} onChange={setQuery} label={isAlbum ? 'Im Album suchen' : 'In der Playlist suchen'} />}
       />
       {live && tracks.length === 0 && (
         <Empty icon={<NoteIcon size={30} />} title={isDj ? 'Dein DJ legt live auf' : 'Diese Liste entsteht beim Abspielen'}>
           Spotify stellt die Titel erst während der Wiedergabe zusammen.
         </Empty>
       )}
+      {searching && (
+        <p className="view-status list-found" role="status">
+          {more.state === 'loading' && <span className="spinner" />}
+          {more.state === 'loading' || more.state === 'idle'
+            ? `${found.tracks.length} Treffer bisher – der Rest der Liste wird noch durchsucht …`
+            : more.state === 'error'
+              ? `${found.tracks.length} Treffer in dem Teil der Liste, der geladen werden konnte.`
+              : found.tracks.length === 0
+                ? `Nichts gefunden für „${query.trim()}“.`
+                : found.tracks.length === 1
+                  ? 'Ein Treffer'
+                  : `${found.tracks.length} Treffer`}
+        </p>
+      )}
       <TrackRows
-        tracks={tracks}
+        tracks={found.tracks}
+        // Only while searching: otherwise every row is at its own place, and saying so again would cost a list of numbers.
+        places={searching ? found.places : undefined}
         numbered={isAlbum}
         showAlbum={!isAlbum}
         menuExtra={canRemove ? (track) => [{ label: liked ? 'Aus Lieblingssongs entfernen' : 'Aus dieser Playlist entfernen', onSelect: () => remove(track) }] : undefined}
         onPlay={(track, index) => play({ contextUri: list.contextUri, trackUri: track.uri, trackUid: track.uid, index })} />
       <div ref={more.sentinel} className="view-more">
-        {more.state === 'loading' && (
+        {more.state === 'loading' && !searching && (
           <p className="view-status" role="status">
             <span className="spinner" /> Lädt weitere Titel …
           </p>
