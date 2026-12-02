@@ -15,6 +15,9 @@ concurrency:
 
 jobs:
   release:
+    # Ein neu angelegter Branch (z. B. dev nach dem Merge wieder aus main erzeugt) bringt keine Änderung mit;
+    # gebaut wird erst beim nächsten Push oder Merge. Von Hand gestartete Läufe sind nicht betroffen.
+    if: ${{ !github.event.created }}
     runs-on: windows-latest
     defaults:
       run:
