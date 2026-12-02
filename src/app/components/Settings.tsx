@@ -7,7 +7,7 @@ import { notify, run, setSleep, usePlayback, usePlayerValue, type SleepTimer } f
 import { freshLogin } from '../session'
 import { Clock } from './Clock'
 import { Equalizer } from './lists'
-import { applyGlass, backgroundFromFile, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
+import { applyGlass, setBackground, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
 import { Slider } from './Slider'
 import type { Update } from '../update'
 import { currentSignal, useStageSignal } from '../stage/signal'
@@ -199,9 +199,9 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
   const chooseBackground = async (picked: File | undefined): Promise<void> => {
     if (!picked) return
     try {
-      if (!updateSettings({ background: await backgroundFromFile(picked) })) notify('Das Bild ist zu groß zum Speichern.')
+      await setBackground(picked)
     } catch {
-      notify('Dieses Bild konnte nicht gelesen werden.')
+      notify('Dieses Bild konnte nicht gelesen oder gespeichert werden.')
     }
   }
 
@@ -224,7 +224,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
               </span>
               <span className="setting-actions">
                 {settings.background && (
-                  <button type="button" className="pill-btn" onClick={() => set({ background: null })}>
+                  <button type="button" className="pill-btn" onClick={() => void setBackground(null).catch(() => notify('Das Bild konnte nicht entfernt werden.'))}>
                     Entfernen
                   </button>
                 )}

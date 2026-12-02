@@ -63,6 +63,10 @@ Der Wiedergabe-Status kommt als Kopie aus dem anderen Fenster, etwa einmal pro S
 - Zeilen von Listen sind eigene, memoisierte Komponenten und bekommen nur Dinge gereicht, die gleich bleiben. Was außerhalb des Sichtbaren liegt, wird weder ausgerichtet noch gemalt (`content-visibility`); lange Kartenreihen werden abschnittsweise eingehängt.
 - Wiederkehrende Arbeit, die nur das Bild betrifft, hängt an `everyVisible` (`src/app/visible.ts`): Im Infobereich oder minimiert passiert nichts. Die Bild-Schleife der Bühne (`src/app/stage/signal.ts`) läuft nur, solange etwas Sichtbares sie braucht.
 
+### Was die App behält
+
+Einstellungen, Bibliothek, die zuletzt geöffneten Listen und das Hintergrundbild liegen als Dateien im Datenordner der App (`src-tauri/src/store.rs`; unter Windows `%APPDATA%\local.spotifyreskin.app`). Die Oberfläche holt sie einmal, bevor sie etwas zeichnet (`src/platform/kept.ts`), und schreibt Änderungen über Befehle zurück. Im Browser-Speicher des Fensters liegt nichts mehr: Den teilt sich die Oberfläche mit Spotifys Seite, und „Sitzung zurücksetzen“ leert ihn. Was eine ältere Version dort abgelegt hat, wird beim ersten Start einmalig übernommen. Die Browser-Vorschau benutzt weiter den Browser-Speicher.
+
 ### Laden von Listen
 
 Die Engine fragt Spotify so, wie sie es der Seite abgeschaut hat: Sie merkt sich deren letzte Anfrage je Art („Vorlage“) und wiederholt sie mit anderen Angaben. Kennt sie für eine Art noch keine Vorlage, schickt sie die Seite an die passende Adresse und nimmt deren eigene Antwort – das dauert Sekunden. Damit das selten nötig ist:
@@ -70,7 +74,7 @@ Die Engine fragt Spotify so, wie sie es der Seite abgeschaut hat: Sie merkt sich
 - Vorlagen überleben den Neustart (im Speicher der Engine-Seite, ohne Zugangsdaten). Eine veraltete scheitert, dann zeigt die Seite sie wie bisher neu.
 - Eine Abfrage hat ein Zeitlimit und wird bei Netzwerkfehlern, 429 und 5xx bis zu zweimal wiederholt, bevor der Umweg über die Seite kommt.
 - Den Umweg nimmt immer nur eine Abfrage zur Zeit, und sie nimmt nur die Antwort an, die zu ihrer Adresse passt.
-- Die Oberfläche behält Antworten (`src/app/cache.ts`, `src/app/data.ts`): Was jünger als eine Minute ist, wird ohne neue Abfrage gezeigt, Älteres sofort gezeigt und nebenbei aufgefrischt. Die zuletzt geöffneten Listen bleiben über einen Neustart erhalten. Bleibt der Zeiger auf einer Playlist stehen, wird sie vorgeladen.
+- Die Oberfläche behält Antworten (`src/app/cache.ts`, `src/app/data.ts`): Was jünger als eine Minute ist, wird ohne neue Abfrage gezeigt, Älteres sofort gezeigt und nebenbei aufgefrischt. Die zuletzt geöffneten Listen bleiben über einen Neustart erhalten (siehe „Was die App behält“). Bleibt der Zeiger auf einer Playlist stehen, wird sie vorgeladen.
 - Scheitert eine Abfrage, versucht die Oberfläche es zweimal still erneut; danach zeigt sie den Fehler mit „Nochmal versuchen“.
 - Lange Listen kommen in Abschnitten. Gezählt wird in Spotifys Einträgen, nicht in gezeigten Titeln (`src/core/paging.ts`): Folgen und lokale Dateien werden nicht gezeigt, zählen dort aber mit.
 
@@ -100,8 +104,11 @@ npm run dev
 | `npm run typecheck` | TypeScript prüfen |
 | `npm test` | Unit-Tests (Vitest) |
 | `cargo test -p rustify-loopback` | Tests der Filterbank, in `src-tauri`; läuft auf jedem System |
+| `cargo test --workspace` | Alle Rust-Tests, auch die der Hülle (Speicher, Update); braucht vorher `npm run build:ui`, weil die Hülle Oberfläche und Engine-Skript einbettet. Im CI läuft nur das Crate ohne Tauri |
 
 Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings`, `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?nojump` (Sprünge in der Warteschlange scheitern), `?many` (40 weitere Playlists in der Bibliothek; `?many=1500` nennt die Zahl), `?tracks=1000` (jede Liste ist so lang), `?slow=2000` (jede Antwort braucht so lange), `?flaky` (jede zweite Abfrage scheitert), `?offline` (alle scheitern).
+
+**Die echte Hülle ohne Spotify:** `RUSTIFY_ENGINE_FAKE=1 npm run dev` setzt in einem Entwicklungs-Build statt Spotifys Seite einen Ersatz ins Engine-Fenster (`src/platform/fakeEngine.ts`): die Beispiel-Engine der Browser-Vorschau, die über dieselben Events spricht wie das echte Engine-Skript. Damit laufen Fenster, Befehle und Speicher der Rust-Seite vollständig durch, auch unter Linux und macOS, wo es die Wiedergabe selbst nicht gibt. Die Schalter der Vorschau wirken dort nicht, weil die Hülle keine Adresszeile hat.
 
 Im Browser kommt der Ton für die Lichtshow aus einem ausgedachten Lied, das abwechselnd ruhig und laut ist. `?energy=calm` und `?energy=loud` halten es in einem der beiden Zustände, `?energy=wall` spielt harten Techno mit 200 BPM, `?noaudio` liefert gar kein Signal.
 
@@ -125,10 +132,10 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 | --- | --- |
 | `src/core` | Reine Logik mit Tests: Speicher für Zustand (`store.ts`, `share.ts`), Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Farben aus dem Cover, Deutung des Tons (`stage.ts`, `tempo.ts`), Lichtpult (`rig.ts`), Zählung beim Nachladen (`paging.ts`), Aufbewahren von Antworten (`keep.ts`) |
 | `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
-| `src/platform` | Verbindung der Oberfläche zur Engine und zum Mithören, plus Beispiel-Engine und Beispiel-Ton für den Browser |
+| `src/platform` | Verbindung der Oberfläche zur Engine, zum Mithören und zum Speicher der Hülle, plus Beispiel-Engine und Beispiel-Ton für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles |
 | `src/app/stage` | Die Bühne: Signal pro Frame (`signal.ts`), laufende Show (`show.ts`), Strahler, Leinwand |
-| `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart |
+| `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart, Speicher (`store.rs`) |
 | `src-tauri/loopback` | Eigenes Crate: Mithören des Ausgabegeräts und Filterbank, ohne Abhängigkeit von Tauri |
 | `reference/spike` | Testskripte aus der Machbarkeitsprüfung |
 

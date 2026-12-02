@@ -3,6 +3,7 @@
 
 mod audio;
 mod autostart;
+mod store;
 mod update;
 
 use std::{
@@ -74,7 +75,7 @@ async fn engine_visible(app: AppHandle, shell: State<'_, Shell>, visible: bool) 
 
 /// Forgets the Spotify login: cookies, storage and the web player's device identity. Spotify then sees a
 /// brand-new session, which is what lifts a licence block. The profile is shared, so the UI's own
-/// storage is wiped as well; the UI writes its settings back afterwards.
+/// browser storage is wiped as well; that is why what the app keeps is in files of its own (`store`).
 #[tauri::command]
 async fn reset_session(app: AppHandle) -> Result<(), String> {
     let engine = app.get_webview_window("engine").ok_or("engine window missing")?;
@@ -163,6 +164,52 @@ fn autostart_set(window: WebviewWindow, enabled: bool) -> Result<(), String> {
     autostart::set(enabled)
 }
 
+fn told(err: std::io::Error) -> String {
+    err.to_string()
+}
+
+/// Everything the app kept from its last run, in one answer: the UI asks once, before it draws anything.
+#[tauri::command(async)]
+fn store_load(window: WebviewWindow, store: State<'_, store::Store>) -> Result<serde_json::Value, String> {
+    own_window(&window)?;
+    Ok(serde_json::json!({
+        "settings": store.read("settings"),
+        "library": store.read("library"),
+        "views": store.read("views"),
+        "background": store.has_background(),
+    }))
+}
+
+/// Keeps `json` as the settings, the library or the lists opened last.
+#[tauri::command(async)]
+fn store_save(window: WebviewWindow, store: State<'_, store::Store>, kind: String, json: String) -> Result<(), String> {
+    own_window(&window)?;
+    store.write(&kind, &json).map_err(told)
+}
+
+#[tauri::command(async)]
+fn store_forget_account(window: WebviewWindow, store: State<'_, store::Store>) -> Result<(), String> {
+    own_window(&window)?;
+    store.forget_account().map_err(told)
+}
+
+/// The background picture, as the bytes of the file; none if there is no picture.
+#[tauri::command(async)]
+fn background_get(window: WebviewWindow, store: State<'_, store::Store>) -> Result<tauri::ipc::Response, String> {
+    own_window(&window)?;
+    Ok(tauri::ipc::Response::new(store.background()))
+}
+
+/// Keeps the picture sent as the body of the request; an empty body takes the kept one away.
+#[tauri::command(async)]
+fn background_set(window: WebviewWindow, store: State<'_, store::Store>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    own_window(&window)?;
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(picture) => store.set_background(picture).map_err(told),
+        tauri::ipc::InvokeBody::Json(_) => Err("the picture has to be sent as bytes".into()),
+    }
+}
+
 fn append(path: &PathBuf, line: &str) {
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "{line}");
@@ -244,6 +291,11 @@ pub fn run() {
             update_install,
             autostart_get,
             autostart_set,
+            store_load,
+            store_save,
+            store_forget_account,
+            background_get,
+            background_set,
             audio::audio_start,
             audio::audio_stop
         ])
@@ -254,6 +306,7 @@ pub fn run() {
             let log_path = log_dir.join("engine.log");
             let _ = std::fs::remove_file(&log_path);
             app.manage(audio::Audio::new(log_path.clone()));
+            app.manage(store::Store::new(app.path().app_data_dir()?));
             {
                 let log_path = log_path.clone();
                 app.listen_any("engine:log", move |event| append(&log_path, event.payload()));
@@ -271,9 +324,18 @@ pub fn run() {
             };
             let script = include_str!("../../dist-engine/engine.js").replace("__RUSTIFY_FLAGS__", flags).replace("__RUSTIFY_STARTED__", &started_at.to_string());
 
+            // For working on the app without Spotify: in a development build, RUSTIFY_ENGINE_FAKE=1 puts
+            // a stand-in with made-up music in the engine window (`src/platform/fakeEngine.ts`).
+            let fake = cfg!(debug_assertions) && std::env::var("RUSTIFY_ENGINE_FAKE").is_ok();
+            let (page, script) = if fake {
+                (WebviewUrl::App("index.html?fake-engine".into()), String::new())
+            } else {
+                (WebviewUrl::External(engine_start_url().parse().expect("valid url")), script)
+            };
+
             // The engine comes first: Spotify's page takes seconds to be ready, and every moment it
             // starts earlier is a moment the player is there sooner. The app's own window is quick.
-            WebviewWindowBuilder::new(app, "engine", WebviewUrl::External(engine_start_url().parse().expect("valid url")))
+            WebviewWindowBuilder::new(app, "engine", page)
                 .title("Bei Spotify anmelden")
                 .inner_size(1100.0, 800.0)
                 .center()

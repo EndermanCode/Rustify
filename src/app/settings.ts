@@ -1,7 +1,8 @@
-// The user's preferences, kept in this window's local storage.
+// The user's preferences. They are kept by the shell, so that resetting the Spotify session leaves them alone.
 
 import { useSyncExternalStore } from 'react'
 import type { Show } from '../core/rig'
+import { keptAs, keptBackground, save, saveBackground } from '../platform/kept'
 
 export interface Settings {
   showClock: boolean
@@ -12,7 +13,7 @@ export interface Settings {
   lyricSize: 's' | 'm' | 'l'
   /** Tint the interface with the dominant colour of the current cover. */
   accentFromCover: boolean
-  /** Own background picture as a data URL; null shows the blurred cover. */
+  /** Address of the user's own background picture; null shows the blurred cover. Changed with `setBackground`. */
   background: string | null
   /** What a wide window shows to the right of the browsing views. */
   sidePanel: 'off' | 'queue' | 'lyrics' | 'cover'
@@ -28,40 +29,29 @@ export interface Settings {
   updateChannel: 'stable' | 'dev'
 }
 
-const KEY = 'reskin.settings'
 const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, lightShow: 'off', glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
 
 function load(): Settings {
+  const kept = keptAs('settings')
+  let preview: Partial<Settings> = {}
   try {
     // `?set={"clockStyle":"serif"}` tries settings out in the browser preview without storing them.
-    const preview = new URLSearchParams(location.search).get('set')
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>), ...(preview ? (JSON.parse(preview) as Partial<Settings>) : {}) }
+    const set = new URLSearchParams(location.search).get('set')
+    if (set) preview = JSON.parse(set) as Partial<Settings>
   } catch {
-    return DEFAULTS
+    // A switch that cannot be read is no switch.
   }
+  // The picture is kept apart from the rest; what is here is the address to show it by.
+  return { ...DEFAULTS, ...(kept && typeof kept === 'object' ? (kept as Partial<Settings>) : {}), background: keptBackground(), ...preview }
 }
 
 let current = load()
 const listeners = new Set<() => void>()
 
-/** Writes the settings to storage again; needed after the storage was wiped by a session reset. */
-export function persistSettings(): boolean {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(current))
-    return true
-  } catch {
-    // Storage full, most likely because of a very large background picture.
-    return false
-  }
-}
-
 export function updateSettings(patch: Partial<Settings>): boolean {
-  const previous = current
   current = { ...current, ...patch }
-  if (!persistSettings()) {
-    current = previous
-    return false
-  }
+  // Everything but the picture, which is a file of its own.
+  save('settings', { ...current, background: undefined })
   listeners.forEach((listener) => listener())
   return true
 }
@@ -87,8 +77,8 @@ export function useSettings(): Settings {
 
 const MAX_EDGE = 2560
 
-/** Reads a picture file and scales it down to something that fits into storage. */
-export async function backgroundFromFile(file: File): Promise<string> {
+/** Reads a picture file and scales it down to what a screen can show. */
+async function scaled(file: File): Promise<Blob> {
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
@@ -96,5 +86,15 @@ export async function backgroundFromFile(file: File): Promise<string> {
   canvas.height = Math.round(bitmap.height * scale)
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
-  return canvas.toDataURL('image/jpeg', 0.86)
+  return new Promise((done, fail) => canvas.toBlob((blob) => (blob ? done(blob) : fail(new Error('no picture'))), 'image/jpeg', 0.86))
+}
+
+/**
+ * Makes a picture file the background, or with null goes back to the cover of what is playing. Fails
+ * if the file is no picture or cannot be kept.
+ */
+export async function setBackground(file: File | null): Promise<void> {
+  const background = await saveBackground(file ? await scaled(file) : null)
+  current = { ...current, background }
+  listeners.forEach((listener) => listener())
 }

@@ -69,6 +69,12 @@ jobs:
       - name: Installer bauen
         run: npm run build || npm run build
 
+      # Nur das Crate ohne Tauri: Test-Programme der Hülle selbst starten unter Windows nicht ohne
+      # das Manifest, das nur die fertige App mitbekommt.
+      - name: Rust-Tests
+        working-directory: src-tauri
+        run: cargo test --release -p rustify-loopback
+
       - name: Release veröffentlichen
         env:
           TAG: ${{ steps.version.outputs.tag }}
