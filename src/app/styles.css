@@ -2134,8 +2134,9 @@ button.queue-row:active {
 }
 
 .modal {
-  width: min(580px, 100%);
-  max-height: 100%;
+  width: min(640px, 100%);
+  /* The same height whichever tab is open: a panel that changed size with every tab would jump about. */
+  height: min(660px, 100%);
   display: flex;
   flex-direction: column;
   position: relative;
@@ -2188,14 +2189,36 @@ button.queue-row:active {
   letter-spacing: -0.012em;
 }
 
+/* The tabs, across the panel under its title. */
+.modal-tabs {
+  padding: 0 16px 14px;
+}
+
+.modal-tabs .segmented {
+  display: flex;
+}
+
+.modal-tabs .segmented button {
+  flex: 1 1 0;
+  min-height: 32px;
+  padding: 0 6px;
+}
+
 .modal-body {
+  flex: 1;
+  min-height: 0;
   display: grid;
+  align-content: start;
   gap: 22px;
   padding: 4px 16px 20px;
   overflow-y: auto;
+  animation: fade-in 0.22s ease backwards;
 }
 
 .modal-foot {
+  flex: none;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--hairline);
   text-align: center;
   font-size: 0.75rem;
   color: var(--text-3);

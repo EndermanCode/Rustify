@@ -34,7 +34,7 @@ macOS und Linux werden nicht unterstützt.
 3. Das Setup ist nicht signiert, deshalb warnt Windows SmartScreen beim ersten Start. Mit **Weitere Informationen → Trotzdem ausführen** geht es weiter.
 4. Öffne „Rustify“ über das Startmenü und melde dich mit deinem Spotify-Konto an.
 
-**Aktualisieren:** Die App sucht selbst nach neuen Versionen und fragt dich, ob sie aktualisieren soll. Sagst du ja, installiert sie das Update im Hintergrund und startet neu. Unter *Einstellungen → App* kannst du auch von Hand suchen lassen und siehst, welche Version du hast.
+**Aktualisieren:** Die App sucht selbst nach neuen Versionen und fragt dich, ob sie aktualisieren soll. Sagst du ja, installiert sie das Update im Hintergrund und startet neu. Unter *Einstellungen → Allgemein* kannst du auch von Hand suchen lassen und siehst, welche Version du hast.
 
 **Deinstallieren:** über *Einstellungen → Apps* in Windows.
 
@@ -58,7 +58,7 @@ macOS und Linux werden nicht unterstützt.
 
 **Titel werden nach wenigen Sekunden übersprungen.** Spotify verweigert der App dann zeitweise die Wiedergabe. Die App pausiert in diesem Fall von selbst und bietet **Neu anmelden** an – danach läuft es wieder. Es hilft, nicht sehr schnell hintereinander durch viele Titel zu springen.
 
-**Play reagiert direkt nach dem Start nicht sofort.** Rustify zeigt gleich, was zuletzt lief; Spotify selbst muss im Hintergrund aber erst laden, das dauert einige Sekunden. Ein Klick auf Play in dieser Zeit wird gemerkt und ausgeführt, sobald Spotify bereit ist. Mit *Einstellungen → App → Mit Windows starten* läuft Rustify schon, bevor du es öffnest.
+**Play reagiert direkt nach dem Start nicht sofort.** Rustify zeigt gleich, was zuletzt lief; Spotify selbst muss im Hintergrund aber erst laden, das dauert einige Sekunden. Ein Klick auf Play in dieser Zeit wird gemerkt und ausgeführt, sobald Spotify bereit ist. Mit *Einstellungen → Allgemein → Mit Windows starten* läuft Rustify schon, bevor du es öffnest.
 
 **Die App bleibt beim Laden hängen oder zeigt nichts an.** Melde dich in den Einstellungen unter *Konto* ab und wieder an. Hilft das nicht, kann Spotify etwas geändert haben; schau dann nach einer neueren Version.
 
