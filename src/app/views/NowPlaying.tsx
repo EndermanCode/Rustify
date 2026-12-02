@@ -10,7 +10,9 @@ import { NoteIcon } from '../components/icons'
 import { LikeButton } from '../components/LikeButton'
 import { Equalizer, Thumb, useTrackMenu } from '../components/lists'
 import { useMenu } from '../components/Menu'
+import { aheadOnHover } from '../data'
 import { REDUCED_MOTION, SpringValue } from '../motion'
+import { routeForUri, useNav } from '../nav'
 import { useEngineData, usePlayer } from '../player'
 import { useCrossfade } from '../presence'
 import { updateSettings, useSettings } from '../settings'
@@ -116,6 +118,23 @@ export function Cover({ src }: { src: string | null }) {
   )
 }
 
+/** A name under the title that leads to the page of what it names; plain text while there is no page to go to. */
+function PageLink({ uri, label, children }: { uri?: string; label: string; children: string }) {
+  const { open } = useNav()
+  if (!uri || !routeForUri(uri)) {
+    return (
+      <span className="lower-link" title={children}>
+        {children}
+      </span>
+    )
+  }
+  return (
+    <button type="button" className="lower-link" title={children} aria-label={`${label}: ${children}`} onClick={() => open(uri)} {...aheadOnHover(uri)}>
+      {children}
+    </button>
+  )
+}
+
 interface StageProps {
   state: PlayerState
   position: number
@@ -192,7 +211,20 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
               <h1 title={track.name}>{track.name}</h1>
               <LikeButton uri={track.uri} size={22} />
             </div>
-            <p title={track.artists}>{track.artists}</p>
+            {track.artists && (
+              <p className="lower-line">
+                <PageLink uri={track.artistUri} label="Zum Künstler">
+                  {track.artists}
+                </PageLink>
+              </p>
+            )}
+            {track.album && (
+              <p className="lower-line lower-album">
+                <PageLink uri={track.albumUri} label="Zum Album">
+                  {track.album}
+                </PageLink>
+              </p>
+            )}
             {!state.activeHere && state.activeDevice && <p className="lower-device">Wiedergabe auf {state.activeDevice}</p>}
           </div>
         </section>
