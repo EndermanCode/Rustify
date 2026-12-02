@@ -2513,6 +2513,113 @@ button.queue-row:active {
   white-space: nowrap;
 }
 
+/* ---------- Jam ---------- */
+
+.jam-panel {
+  width: min(440px, 100%);
+  height: auto;
+  max-height: 100%;
+}
+
+.jam-intro,
+.jam-invite {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 8px 12px 4px;
+  text-align: center;
+  color: var(--text-2);
+}
+
+.jam-intro p,
+.jam-invite p {
+  max-width: 300px;
+  font-size: 0.875rem;
+}
+
+/* Spotify's own picture of the invitation, on the white it needs to be read by a camera. */
+.jam-code {
+  width: min(300px, 100%);
+  aspect-ratio: 4 / 1;
+  display: grid;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.jam-code img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.jam-join {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.jam-join .search-input {
+  flex: 1;
+  height: 36px;
+  padding: 0 14px;
+}
+
+.jam-members li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 12px;
+}
+
+.jam-members li + li {
+  box-shadow: inset 0 1px 0 var(--hairline);
+}
+
+/* Someone's picture, or the first letter of their name where there is none. */
+.jam-face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--fill-strong);
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.jam-end {
+  display: grid;
+  justify-items: center;
+}
+
+.jam-panel .spinner {
+  margin: 0 8px;
+}
+
+/* How many are in the Jam, on the button that opens it. */
+.jam-btn {
+  position: relative;
+}
+
+.jam-count {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: #0b0b10;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 15px;
+}
+
 /* ---------- Login ---------- */
 
 .setup {

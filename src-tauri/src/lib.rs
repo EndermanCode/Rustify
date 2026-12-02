@@ -3,6 +3,7 @@
 
 mod autostart;
 mod hub;
+mod links;
 mod store;
 mod update;
 
@@ -164,6 +165,13 @@ fn autostart_set(window: WebviewWindow, enabled: bool) -> Result<(), String> {
     autostart::set(enabled)
 }
 
+/// The token of the Jam that a short link (`spotify.link/…`) invites into.
+#[tauri::command]
+async fn jam_invitation(window: WebviewWindow, link: String) -> Result<String, String> {
+    own_window(&window)?;
+    tauri::async_runtime::spawn_blocking(move || links::jam_token(&link)).await.map_err(|err| err.to_string())?
+}
+
 fn told(err: std::io::Error) -> String {
     err.to_string()
 }
@@ -306,6 +314,7 @@ pub fn run() {
             autostart_set,
             engine_call,
             engine_snapshot,
+            jam_invitation,
             store_load,
             store_save,
             store_forget_account,

@@ -148,6 +148,29 @@ export interface Lyrics {
   lines: LyricLine[]
 }
 
+/** Someone in a Jam. */
+export interface JamMember {
+  id: string
+  name: string
+  image: string | null
+  /** The one who started the Jam. */
+  host: boolean
+}
+
+/** A Jam: several people listening to one queue together. */
+export interface Jam {
+  id: string
+  /** What invites into it; part of `link`. */
+  token: string
+  /** The link to send to whoever should join. */
+  link: string
+  /** Address of a picture of the invitation that Spotify's apps can scan. */
+  code: string
+  /** This account started it, and ends it for everyone by leaving. */
+  mine: boolean
+  members: JamMember[]
+}
+
 export interface PlayRequest {
   /** Album, playlist, artist or single track to play. */
   contextUri: string
@@ -204,6 +227,14 @@ export interface EngineApi {
    * missing from the answer.
    */
   containing(trackUri: string, playlistUris: string[]): Promise<Record<string, boolean>>
+  /** The Jam this account is in, or null if it is in none. */
+  jam(): Promise<Jam | null>
+  /** Starts a Jam; if one is running already, that is the one given. */
+  jamStart(): Promise<Jam>
+  /** Joins the Jam a token invites to. */
+  jamJoin(token: string): Promise<Jam>
+  /** Leaves the Jam; if it is this account's own, that ends it for everyone. */
+  jamLeave(): Promise<void>
   logout(): Promise<void>
 }
 

@@ -3,6 +3,7 @@
 import { canvasRequest, clipUrlIn, retarget } from '../core/canvas'
 import { albumFromGql, artistFromGql, hasLiveDevice, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
 import { kindOf, type EngineApi, type Entity, type PlayRequest, type QueueEntry, type RepeatMode, type TrackList } from '../core/protocol'
+import * as jams from './jam'
 import * as membership from './membership'
 import * as mutations from './mutations'
 import { forgetStored, navigate, nextAnswer, pageFetch, session, sessionReady, songElement } from './net'
@@ -557,6 +558,11 @@ export const api: EngineApi = {
   likedRemove: mutations.likedRemove,
   liked: mutations.liked,
   containing: membership.containing,
+
+  jam: jams.jam,
+  jamStart: jams.jamStart,
+  jamJoin: jams.jamJoin,
+  jamLeave: jams.jamLeave,
 
   async logout() {
     // The next person to log in must not be shown anything of this one's.

@@ -1,6 +1,7 @@
 // Stand-in engine with made-up data, used when the UI runs in a plain browser (design work, screenshots).
 
-import { DJ_URI, type ArtistPage, type EngineApi, type EngineStatus, type Entity, type PlayerState, type Track, type TrackList } from '../core/protocol'
+import { jamCode, jamLink } from '../core/jam'
+import { DJ_URI, type ArtistPage, type EngineApi, type EngineStatus, type Entity, type Jam, type PlayerState, type Track, type TrackList } from '../core/protocol'
 import type { Engine } from './engine'
 
 const PALETTE = [
@@ -119,6 +120,17 @@ export function createMockEngine(): Engine {
   }
   // Like the real engine: once a second while something plays, changed or not.
   setInterval(() => state.isPlaying && set({}), 1000)
+  // `?jam` starts in a Jam of one's own, `?jam=guest` in somebody else's. Others join one by one.
+  let jam: { id: string; token: string; mine: boolean; since: number } | null = params.has('jam') ? { id: 'mockjam', token: 'M0ckJamT0ken', mine: params.get('jam') !== 'guest', since: Date.now() - 60_000 } : null
+  const jamNow = (): Jam | null => {
+    if (!jam) return null
+    const others = [
+      { id: 'mara', name: 'Mara', image: cover(1), host: !jam.mine },
+      { id: 'jonas', name: 'Jonas K.', image: null, host: false },
+      { id: 'lea', name: 'Lea', image: cover(4), host: false }
+    ].slice(0, Math.min(3, Math.floor((Date.now() - jam.since) / 6000) + (jam.mine ? 0 : 1)))
+    return { id: jam.id, token: jam.token, link: jamLink(jam.token), code: jamCode(jam.token), mine: jam.mine, members: [{ id: 'me', name: 'Du', image: cover(2), host: jam.mine }, ...others] }
+  }
   const likes = new Set([tracks[1].uri])
   /** Tracks per playlist. */
   const held: Record<string, Set<string>> = { 'spotify:playlist:mock1': new Set([tracks[0].uri]) }
@@ -182,6 +194,22 @@ export function createMockEngine(): Engine {
     likedRemove: async (uris) => uris.forEach((uri) => likes.delete(uri)),
     liked: (uris) => later(uris.map((uri) => likes.has(uri))),
     containing: (track, uris) => later(Object.fromEntries(uris.map((uri) => [uri, held[uri]?.has(track) === true]))),
+    jam: () => later(jamNow()),
+    async jamStart() {
+      await later(undefined)
+      jam ??= { id: 'mockjam', token: 'M0ckJamT0ken', mine: true, since: Date.now() }
+      return jamNow()!
+    },
+    async jamJoin(token) {
+      await later(undefined)
+      if (token === 'closed') throw new Error('Diesen Jam gibt es nicht mehr.')
+      jam = { id: 'theirs', token, mine: false, since: Date.now() - 60_000 }
+      return jamNow()!
+    },
+    async jamLeave() {
+      await later(undefined)
+      jam = null
+    },
     logout: async () => {}
   }
 
@@ -205,6 +233,11 @@ export function createMockEngine(): Engine {
       close() {},
       miniPlayer: async () => {},
       setCloseToTray: async () => {},
+      jamInvitation: async (link) => {
+        await new Promise((done) => setTimeout(done, 400))
+        if (link.endsWith('/nowhere')) throw new Error('Dieser Link führt in keinen Jam.')
+        return 'Fr0mSh0rtLink'
+      },
       autostart: async () => autostart,
       setAutostart: async (enabled) => void (autostart = enabled),
       resetSession: async () => {},

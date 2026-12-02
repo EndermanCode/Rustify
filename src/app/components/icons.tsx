@@ -79,6 +79,14 @@ export const MoreIcon = icon(
     <circle cx="18.500" cy="12" r="1.700" />
   </>
 )
+/** Two people: listening together. */
+export const JamIcon = icon(
+  <g {...stroke}>
+    <circle cx="9" cy="8.500" r="3.100" />
+    <path d="M3.200 19c.400-3.200 2.700-5.200 5.800-5.200s5.400 2 5.800 5.200" />
+    <path d="M15.300 5.700a3.100 3.100 0 0 1 0 5.600M17.600 14.300c1.900.700 3 2.400 3.300 4.700" />
+  </g>
+)
 export const DevicesIcon = icon(
   <g {...stroke}>
     <rect x="3" y="5" width="12" height="9" rx="1.800" />

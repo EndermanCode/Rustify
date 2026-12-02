@@ -3,7 +3,8 @@
 import { useRef } from 'react'
 import { formatTime, nextRepeat } from '../../core/protocol'
 import { playerNow, run, setSleep, toggle, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
-import { ComputerIcon, DevicesIcon, MoonIcon, MuteIcon, NextIcon, NoteIcon, PauseIcon, PhoneIcon, PlayIcon, PrevIcon, RepeatIcon, ShuffleIcon, SpeakerIcon, VolumeIcon, VolumeLowIcon } from './icons'
+import { ComputerIcon, DevicesIcon, JamIcon, MoonIcon, MuteIcon, NextIcon, NoteIcon, PauseIcon, PhoneIcon, PlayIcon, PrevIcon, RepeatIcon, ShuffleIcon, SpeakerIcon, VolumeIcon, VolumeLowIcon } from './icons'
+import { useJam } from '../jam'
 import { LikeButton } from './LikeButton'
 import { smallArt } from './lists'
 import { useMenu } from './Menu'
@@ -152,8 +153,23 @@ function Devices() {
   )
 }
 
-/** @param onExpand opens the full-screen "now playing" view */
-export function TransportBar({ onExpand }: { onExpand(): void }) {
+/** Opens the Jam; lit while this account is in one, with the number of people in it. */
+function JamButton({ onOpen }: { onOpen(): void }) {
+  const jam = useJam()
+  const label = jam ? `Jam mit ${jam.members.length} ${jam.members.length === 1 ? 'Person' : 'Personen'}` : 'Jam'
+  return (
+    <button type="button" className={`icon-btn jam-btn${jam ? ' is-on' : ''}`} aria-label={label} title={label} onClick={onOpen}>
+      <JamIcon size={19} />
+      {jam && jam.members.length > 1 && <span className="jam-count">{jam.members.length}</span>}
+    </button>
+  )
+}
+
+/**
+ * @param onExpand opens the full-screen "now playing" view
+ * @param onJam opens the Jam
+ */
+export function TransportBar({ onExpand, onJam }: { onExpand(): void; onJam(): void }) {
   const sleep = usePlayerValue((data) => data.sleep)
   const track = useTrack()
   const volume = usePlayback((state) => state?.volume ?? null)
@@ -186,6 +202,7 @@ export function TransportBar({ onExpand }: { onExpand(): void }) {
           </button>
         )}
         {volume !== null && <Volume value={volume} />}
+        <JamButton onOpen={onJam} />
         {hasDevices && <Devices />}
       </div>
     </footer>

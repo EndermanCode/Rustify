@@ -12,6 +12,7 @@ Du meldest dich ganz normal mit deinem Spotify-Konto an. Ein Developer-Konto ode
 - **Stöbern:** Suche, Bibliothek, Playlists, Alben und Künstlerseiten, mit Zurück/Vor
 - **In Listen suchen:** ein Suchfeld in jeder Playlist und jedem Album findet Titel nach Name, Künstler oder Album – auch in langen Listen, die dafür ganz geladen werden
 - **Playlists pflegen:** Titel per Rechtsklick zu Playlists und Lieblingssongs hinzufügen und wieder entfernen
+- **Jam (in Erprobung):** einen Jam starten und per Link oder Spotify-Code dazu einladen, einem Jam per Einladungslink beitreten, sehen, wer dabei ist
 - **Spotify Connect:** Wiedergabe auf ein anderes Gerät legen – oder Handy und Desktop-App von hier aus fernsteuern, samt Titel, Cover, Warteschlange und Lyrics
 - **Mini-Player:** kleines Fenster, das immer im Vordergrund bleibt
 - **Im Hintergrund:** Symbol im Infobereich mit Wiedergabe-Befehlen; auf Wunsch läuft die Musik beim Schließen weiter
@@ -61,6 +62,8 @@ macOS und Linux werden nicht unterstützt.
 **Play reagiert direkt nach dem Start nicht sofort.** Rustify zeigt gleich, was zuletzt lief; Spotify selbst muss im Hintergrund aber erst laden, das dauert einige Sekunden. Ein Klick auf Play in dieser Zeit wird gemerkt und ausgeführt, sobald Spotify bereit ist. Mit *Einstellungen → Allgemein → Mit Windows starten* läuft Rustify schon, bevor du es öffnest.
 
 **Die App bleibt beim Laden hängen oder zeigt nichts an.** Melde dich in den Einstellungen unter *Konto* ab und wieder an. Hilft das nicht, kann Spotify etwas geändert haben; schau dann nach einer neueren Version.
+
+**Der Jam startet nicht oder niemand hört etwas.** Jams laufen über eine Schnittstelle, die Spotify für seine eigenen Apps gebaut hat und die sich jederzeit ändern kann. Klappt es nicht, starte den Jam in der Spotify-App am Handy – Rustify zeigt ihn dann an und du kannst hier weiter steuern.
 
 **Ein Fehler oder ein Wunsch?** Erstelle ein [Issue](https://github.com/EndermanCode/Rustify/issues).
 

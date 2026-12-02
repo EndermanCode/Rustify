@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../platform/engine'
 import { rememberedLibrary } from './cache'
 import { Background } from './components/Background'
+import { JamPanel } from './components/JamPanel'
+import { lookForJam } from './jam'
 import { FOCUS_LIST_SEARCH, FOCUS_SEARCH, inFilter, LIBRARY_FILTERS, setLibraryFilter, setSearchText, useLibraryFilter, useSearchText } from './browse'
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, GearIcon, LibraryIcon, MiniPlayerIcon, NoteIcon, SearchIcon, WarningIcon } from './components/icons'
 import type { Entity } from '../core/protocol'
@@ -244,6 +246,14 @@ function Shell() {
   const sheetOpen = nowPlaying && track !== null && loggedIn
   // It leaves the way it came, so it stays mounted for the length of its exit.
   const settingsPanel = usePresence(settingsOpen ? true : null, 280)
+  const [jamOpen, setJamOpen] = useState(PREVIEW.has('jampanel'))
+  const jamPanel = usePresence(jamOpen ? true : null, 280)
+  const openJam = useCallback(() => setJamOpen(true), [])
+  // Asked once Spotify is there, so that a Jam begun on a phone shows here too.
+  const ready = usePlayerValue((data) => data.status.ready)
+  useEffect(() => {
+    if (ready) lookForJam()
+  }, [ready])
 
   const { go: historyGo, open: historyOpen, route } = history
   // Going anywhere in the browser part brings it to the front. The same object for good, so that
@@ -334,7 +344,8 @@ function Shell() {
     const done = (): void => e.preventDefault()
 
     if (e.key === 'Escape') {
-      if (settingsOpen) setSettingsOpen(false)
+      if (jamOpen) setJamOpen(false)
+      else if (settingsOpen) setSettingsOpen(false)
       else if (sheetOpen) setNowPlaying(false)
       return
     }
@@ -486,10 +497,11 @@ function Shell() {
             )}
           </div>
         )}
-        {track && <TransportBar onExpand={flipNowPlaying} />}
+        {track && <TransportBar onExpand={flipNowPlaying} onJam={openJam} />}
       </div>
 
       {settingsPanel.value && <Settings closing={settingsPanel.closing} update={update} onClose={() => setSettingsOpen(false)} />}
+      {jamPanel.value && <JamPanel closing={jamPanel.closing} onClose={() => setJamOpen(false)} />}
       </RouteContext.Provider>
     </NavContext.Provider>
   )

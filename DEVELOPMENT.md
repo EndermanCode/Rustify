@@ -54,6 +54,16 @@ Der Wiedergabe-Status kommt als Kopie aus dem anderen Fenster, etwa einmal pro S
 - Zeilen von Listen sind eigene, memoisierte Komponenten und bekommen nur Dinge gereicht, die gleich bleiben. Was außerhalb des Sichtbaren liegt, wird weder ausgerichtet noch gemalt (`content-visibility`); lange Kartenreihen werden abschnittsweise eingehängt.
 - Wiederkehrende Arbeit, die nur das Bild betrifft, hängt an `everyVisible` (`src/app/visible.ts`): Im Infobereich oder minimiert passiert nichts.
 
+### Jams
+
+Spotifys Web-Player kennt keine Jams, die Engine kann sich hier also nichts von der Seite abschauen. Sie spricht die Schnittstelle an, die Spotifys Desktop-App dafür benutzt (`src/engine/jam.ts`, `social-connect` auf `spclient.wg.spotify.com`, mit den Headern der Seite): Jam abfragen (`v2/sessions/current`, 404 heißt „keiner“), starten (`v2/sessions/current_or_new`), beitreten (`v2/sessions/join/<Token>`), verlassen oder als Gastgeber beenden (`v3/sessions/<Id>/leave` bzw. `DELETE v3/sessions/<Id>`). Was Spotify antwortet, deutet `src/core/jam.ts`; dort wird auch eine eingefügte Einladung gelesen.
+
+**Das ist nicht gegen Spotify erprobt.** Die Adressen und Feldnamen stammen aus Community-Projekten, die dasselbe in der Desktop-App tun; ob Spotify sie einer Web-Player-Sitzung erlaubt, ob das Gerät der App dabei mitspielt und ob solche Aufrufe die Lizenz-Sperre (siehe „Bekannte Probleme“) begünstigen, ist offen. Deshalb passiert nichts davon von selbst außer einer einzigen Abfrage nach dem Start; alles Weitere erst auf Knopfdruck. Abgelehnte oder unverstandene Antworten stehen mit `jam:` am Anfang im Log – nur Status und Feldnamen.
+
+Einladungen kommen meist als Kurzlink (`spotify.link/…`). Wohin der führt, findet die Hülle heraus (`src-tauri/src/links.rs`): eine gewöhnliche Anfrage ohne die Spotify-Sitzung, nur an Spotifys eigene Kurzlink-Adressen.
+
+Wer im Jam ist, wird alle fünf Sekunden nachgefragt, solange einer läuft und das Fenster gezeichnet wird.
+
 ### Was die App behält
 
 Einstellungen, Bibliothek, die zuletzt geöffneten Listen, der zuletzt gespielte Titel samt Warteschlange und das Hintergrundbild liegen als Dateien im Datenordner der App (`src-tauri/src/store.rs`; unter Windows `%APPDATA%\local.spotifyreskin.app`). Die Oberfläche holt sie einmal, bevor sie etwas zeichnet (`src/platform/kept.ts`), und schreibt Änderungen über Befehle zurück. Im Browser-Speicher des Fensters liegt nichts mehr: Den teilt sich die Oberfläche mit Spotifys Seite, und „Sitzung zurücksetzen“ leert ihn. Was eine ältere Version dort abgelegt hat, wird beim ersten Start einmalig übernommen. Die Browser-Vorschau benutzt weiter den Browser-Speicher.
@@ -100,7 +110,7 @@ npm run dev
 | `npm test` | Unit-Tests (Vitest) |
 | `cargo test` | Rust-Tests der Hülle (Speicher, Vermittlung, Update), in `src-tauri`; braucht vorher `npm run build:ui`, weil die Hülle Oberfläche und Engine-Skript einbettet |
 
-Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings` (auch mit Tab: `?settings=look`, `stage`, `app`, `account`, `keys`), `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?nojump` (Sprünge in der Warteschlange scheitern), `?many` (40 weitere Playlists in der Bibliothek; `?many=1500` nennt die Zahl), `?tracks=1000` (jede Liste ist so lang), `?slow=2000` (jede Antwort braucht so lange), `?flaky` (jede zweite Abfrage scheitert), `?offline` (alle scheitern).
+Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings` (auch mit Tab: `?settings=look`, `stage`, `app`, `account`, `keys`), `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?jam` (in einem eigenen Jam, `?jam=guest` in einem fremden; weitere Leute kommen nach und nach dazu), `?jampanel` (Jam-Fenster offen), `?nojump` (Sprünge in der Warteschlange scheitern), `?many` (40 weitere Playlists in der Bibliothek; `?many=1500` nennt die Zahl), `?tracks=1000` (jede Liste ist so lang), `?slow=2000` (jede Antwort braucht so lange), `?flaky` (jede zweite Abfrage scheitert), `?offline` (alle scheitern).
 
 **Die echte Hülle ohne Spotify:** `RUSTIFY_ENGINE_FAKE=1 npm run dev` setzt in einem Entwicklungs-Build statt Spotifys Seite einen Ersatz ins Engine-Fenster (`src/platform/fakeEngine.ts`): die Beispiel-Engine der Browser-Vorschau, die über dieselben Events spricht wie das echte Engine-Skript. Damit laufen Fenster, Befehle und Speicher der Rust-Seite vollständig durch, auch unter Linux und macOS, wo es die Wiedergabe selbst nicht gibt. Die Schalter der Vorschau wirken dort nicht, weil die Hülle keine Adresszeile hat.
 
@@ -119,11 +129,11 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 | Ordner | Inhalt |
 | --- | --- |
 | `src/core` | Reine Logik mit Tests: Speicher für Zustand (`store.ts`, `share.ts`), Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Farben aus dem Cover, Zählung beim Nachladen (`paging.ts`), Aufbewahren von Antworten (`keep.ts`) |
-| `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
+| `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Jams (`jam.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
 | `src/platform` | Verbindung der Oberfläche zur Engine und zum Speicher der Hülle, plus Beispiel-Engine für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles. Aufteilung des Fensters: links die Sidebar mit Suchfeld und Bibliothek samt Auswahl ihrer Teile, daneben die Ansicht in einer eigenen Fläche, darüber schwebend der runde Player, unter dem der Inhalt durchläuft (`App.tsx`, `components/TransportBar.tsx`); was Sidebar und Ansichten teilen, steht in `browse.ts` |
 | `src/app/stage` | Die Bühne von Now Playing: Leinwand aus groben LED-Pixeln (`LedWall.tsx`), Styles |
-| `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart, Speicher (`store.rs`), Vermittlung zwischen den Fenstern (`hub.rs`) |
+| `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart, Speicher (`store.rs`), Vermittlung zwischen den Fenstern (`hub.rs`), Auflösen von Kurzlinks (`links.rs`) |
 | `reference/spike` | Testskripte aus der Machbarkeitsprüfung |
 
 Der Build-Ordner von Rust liegt bewusst außerhalb des Projekts (`src-tauri/.cargo/config.toml`), damit Nextcloud nicht mehrere GB synchronisiert.
@@ -136,6 +146,7 @@ Ergebnisse und Fehler der Engine stehen in `%LOCALAPPDATA%\local.spotifyreskin.a
 
 ## Bekannte Probleme
 
+- **Jams sind ungetestet** (siehe „Jams“ oben): Starten, Beitreten und Verlassen können an Spotify scheitern; die App zeigt dann Spotifys Antwort und schreibt sie ins Log.
 - **Lizenz-Sperre:** Spotify verweigert der Sitzung der App zeitweise alle Wiedergabe-Lizenzen; Titel werden dann nach wenigen Sekunden übersprungen. Sehr wahrscheinlich auslösend: Aufrufe von Spotifys öffentlicher Web-API mit dieser Sitzung (deshalb ist sie im Code tabu). Vermutlich auslösend: sehr schnelle Titelwechsel. Was die App dagegen tut:
   - Titelstarts werden gedrosselt (höchstens einer alle 1,2 s, von mehreren Klicks zählt der letzte), schnelles Weiterschalten ebenso.
   - Nach zwei verweigerten Lizenzen in Folge pausiert die Engine, statt Titel um Titel zu überspringen, und die Oberfläche bietet „Neu anmelden“ an. Das verwirft die Sitzung (Cookies, Speicher, Gerätekennung); eine frische Sitzung hat die Sperre bisher jedes Mal aufgehoben.

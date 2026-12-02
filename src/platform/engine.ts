@@ -27,6 +27,8 @@ export interface Shell {
   /** Shrinks the window to a small always-on-top player, or restores it. */
   miniPlayer(on: boolean): Promise<void>
   setCloseToTray(enabled: boolean): Promise<void>
+  /** The token of the Jam that a short link (`https://spotify.link/…`) invites into. */
+  jamInvitation(link: string): Promise<string>
   /** Whether the app starts with Windows, waiting in the tray. */
   autostart(): Promise<boolean>
   setAutostart(enabled: boolean): Promise<void>
@@ -103,6 +105,7 @@ function createTauriEngine(): Engine {
       close: () => void getCurrentWindow().close(),
       miniPlayer: (on) => invoke('mini_player', { on }),
       setCloseToTray: (enabled) => invoke('set_close_to_tray', { enabled }),
+      jamInvitation: (link) => invoke('jam_invitation', { link }),
       autostart: () => invoke('autostart_get'),
       setAutostart: (enabled) => invoke('autostart_set', { enabled }),
       resetSession: () => invoke('reset_session'),
