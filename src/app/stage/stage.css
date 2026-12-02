@@ -314,6 +314,40 @@
   text-overflow: ellipsis;
 }
 
+/* Artist and album lead to their pages. The name cuts itself short instead of the line, so that the ring
+   around a focused name is not cut off with it. */
+.lower-third .lower-line {
+  overflow: visible;
+}
+
+.lower-third .lower-album {
+  margin-top: 2px;
+  font-size: 0.9375rem;
+  color: var(--text-3);
+}
+
+.lower-link {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: inherit;
+}
+
+button.lower-link {
+  border-radius: 4px;
+  transition: color 0.2s;
+}
+
+button.lower-link:hover,
+button.lower-link:focus-visible {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .lower-third .lower-dj {
   display: inline-flex;
   align-items: center;
@@ -369,11 +403,15 @@
   grid-column: 1;
 }
 
-/* The text over a clip lets clicks through to nothing; its button must still take them. */
+/* The text over a clip lets clicks through to nothing; its buttons must still take them. */
 .has-clip .lower-title .like-btn {
   grid-column: 2;
   pointer-events: auto;
   color: #fff;
+}
+
+.has-clip button.lower-link {
+  pointer-events: auto;
 }
 
 .has-clip .lower-third h1 {
@@ -382,6 +420,15 @@
 
 .has-clip .lower-third p {
   color: rgb(255 255 255 / 0.8);
+}
+
+.has-clip .lower-third .lower-album {
+  color: rgb(255 255 255 / 0.62);
+}
+
+.has-clip button.lower-link:hover,
+.has-clip button.lower-link:focus-visible {
+  color: #fff;
 }
 
 /* The clock keeps to the corner; the stage belongs to the music. */
