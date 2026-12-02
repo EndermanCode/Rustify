@@ -5,30 +5,47 @@ import { engine } from '../../platform/engine'
 import { notify, run, setSleep, usePlayerValue, type SleepTimer } from '../player'
 import { freshLogin } from '../session'
 import { Clock } from './Clock'
+import { Info } from './Info'
 import { applyGlass, setBackground, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
 import { Segmented } from './Segmented'
 import { Slider } from './Slider'
 import type { Update } from '../update'
 
-function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange(value: boolean): void; label: string; hint?: string }) {
+/** What a setting is called, with an "i" beside it where there is more to say than fits a name. */
+function Label({ children, info }: { children: string; info?: string }) {
   return (
-    <button type="button" className="setting" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}>
-      <span className="setting-text">
-        {label}
-        {hint && <small>{hint}</small>}
-      </span>
-      <span className="switch" aria-hidden="true" />
-    </button>
+    <span className="setting-label">
+      {children}
+      {info && <Info about={children} text={info} />}
+    </span>
   )
 }
 
-function Choice<T extends string>({ label, hint, value, options, onChange }: { label: string; hint?: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
+function Switch({ checked, onChange, label, info }: { checked: boolean; onChange(value: boolean): void; label: string; info?: string }) {
+  return (
+    // The whole row takes the click, as a switch on a wall takes a hand anywhere on it; the switch
+    // itself is what the keyboard and a screen reader find.
+    <div className="setting is-switch" onClick={() => onChange(!checked)}>
+      <Label info={info}>{label}</Label>
+      <button
+        type="button"
+        className="switch"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={(e) => {
+          e.stopPropagation()
+          onChange(!checked)
+        }}
+      />
+    </div>
+  )
+}
+
+function Choice<T extends string>({ label, info, value, options, onChange }: { label: string; info?: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
   return (
     <div className="setting">
-      <span className="setting-text">
-        {label}
-        {hint && <small>{hint}</small>}
-      </span>
+      <Label info={info}>{label}</Label>
       <Segmented label={label} value={value} options={options} onChange={onChange} />
     </div>
   )
@@ -81,22 +98,23 @@ const SHORTCUTS: [string, string][] = [
 /** The installed version, whether a newer one is out, and the means to look for one and install it. */
 function UpdateRow({ version, update }: { version: string; update: Update }) {
   const busy = update.installing || update.search === 'searching'
-  const text = update.installing
-    ? 'Das Update wird geladen. Die App startet gleich neu …'
+  // Said only while there is something to say; that the app also looks by itself is behind the "i".
+  const status = update.installing
+    ? 'Wird geladen, die App startet gleich neu …'
     : update.search === 'searching'
-      ? 'Suche nach einer neueren Version …'
+      ? 'Suche läuft …'
       : update.found
         ? `Version ${update.found} ist da.`
         : update.search === 'current'
           ? 'Du hast die neueste Version.'
           : update.search === 'failed'
-            ? 'Die Suche hat nicht geklappt. Besteht eine Internetverbindung?'
-            : 'Die App sucht auch von selbst nach neuen Versionen.'
+            ? 'Suche fehlgeschlagen. Besteht eine Internetverbindung?'
+            : null
   return (
     <div className="setting">
       <span className="setting-text">
-        {version ? `Rustify ${version}` : 'Rustify'}
-        <small role="status">{text}</small>
+        <Label info="Die App sucht auch von selbst nach neuen Versionen: kurz nach dem Start und danach alle paar Stunden.">{version ? `Rustify ${version}` : 'Rustify'}</Label>
+        <small role="status">{status}</small>
       </span>
       <span className="setting-actions">
         {busy ? (
@@ -192,10 +210,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
             <>
               <Group title="Hintergrund und Farbe">
                 <div className="setting">
-                  <span className="setting-text">
-                    Hintergrund
-                    <small>{settings.background ? 'Eigenes Bild' : 'Cover des aktuellen Titels'}</small>
-                  </span>
+                  <Label info="Ohne eigenes Bild liegt das Cover des laufenden Titels weichgezeichnet im Hintergrund.">Hintergrund</Label>
                   <span className="setting-actions">
                     {settings.background && (
                       <button type="button" className="pill-btn" onClick={() => void setBackground(null).catch(() => notify('Das Bild konnte nicht entfernt werden.'))}>
@@ -217,12 +232,9 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
                     />
                   </span>
                 </div>
-                <Switch label="Akzentfarbe aus dem Cover" hint="Knöpfe und Regler nehmen die Farbe dessen an, was gerade läuft." checked={settings.accentFromCover} onChange={(accentFromCover) => set({ accentFromCover })} />
+                <Switch label="Akzentfarbe aus dem Cover" info="Knöpfe und Regler nehmen die Farbe des Covers an, das gerade läuft." checked={settings.accentFromCover} onChange={(accentFromCover) => set({ accentFromCover })} />
                 <div className="setting">
-                  <span className="setting-text">
-                    Transparenz
-                    <small>{settings.glass < 0.15 ? 'Mattes Glas' : settings.glass < 0.7 ? 'Klareres Glas' : 'Liquid Glass'}</small>
-                  </span>
+                  <Label info="Wie klar die Glasflächen sind: ganz links mattes, dunkles Glas, ganz rechts fast klares.">Transparenz</Label>
                   <Slider
                     className="setting-slider"
                     label="Transparenz"
@@ -242,7 +254,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
               <Group title="Breites Fenster">
                 <Choice
                   label="Leiste rechts"
-                  hint="Nutzt den freien Platz neben Bibliothek und Suche, sobald das Fenster breit genug ist."
+                  info="Zeigt neben der Ansicht die Warteschlange, die Lyrics oder das Cover – sobald das Fenster breit genug ist."
                   value={settings.sidePanel}
                   options={[
                     ['off', 'Aus'],
@@ -259,7 +271,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
           {tab === 'stage' && (
             <>
               <Group title="Leinwand">
-                <Switch label="Video-Clips auf der Leinwand" hint="Hat ein Titel einen Clip, läuft er statt des Covers." checked={settings.showClip} onChange={(showClip) => set({ showClip })} />
+                <Switch label="Video-Clips auf der Leinwand" info="Hat ein Titel einen Clip, läuft er auf der Leinwand statt des Covers." checked={settings.showClip} onChange={(showClip) => set({ showClip })} />
                 <Choice
                   label="Lyrics-Größe"
                   value={settings.lyricSize}
@@ -313,13 +325,13 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
               <Group title="Start und Hintergrund">
                 <Switch
                   label="Mit Windows starten"
-                  hint="Rustify wartet nach der Anmeldung im Infobereich. Der Player ist dann schon bereit, wenn du das Fenster öffnest."
+                  info="Rustify wartet nach der Anmeldung im Infobereich. Der Player ist dann schon bereit, wenn du das Fenster öffnest."
                   checked={autostart}
                   onChange={chooseAutostart}
                 />
                 <Switch
                   label="Beim Schließen weiterspielen"
-                  hint="Das Fenster verschwindet in den Infobereich neben der Uhr."
+                  info="Das Fenster verschwindet in den Infobereich neben der Uhr, die Musik läuft weiter."
                   checked={settings.closeToTray}
                   onChange={(closeToTray) => {
                     set({ closeToTray })
@@ -329,14 +341,14 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
               </Group>
 
               <Group title="Wiedergabe">
-                <Choice label="Sleep-Timer" hint="Pausiert nach der gewählten Zeit oder am Ende des Titels." value={sleep.kind === 'off' ? 'off' : sleepKey} options={SLEEP_OPTIONS} onChange={chooseSleep} />
+                <Choice label="Sleep-Timer" info="Pausiert die Wiedergabe nach der gewählten Zeit oder am Ende des laufenden Titels." value={sleep.kind === 'off' ? 'off' : sleepKey} options={SLEEP_OPTIONS} onChange={chooseSleep} />
               </Group>
 
               <Group title="Updates">
                 <UpdateRow version={version} update={update} />
                 <Choice
                   label="Kanal"
-                  hint="Dev bietet auch Vorabversionen an. Sie erscheinen früher und sind weniger erprobt."
+                  info="Dev bietet auch Vorabversionen an. Sie erscheinen früher und sind weniger erprobt."
                   value={settings.updateChannel}
                   options={[
                     ['stable', 'Stabil'],
@@ -351,10 +363,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
           {tab === 'account' && (
             <Group title="Spotify">
               <div className="setting">
-                <span className="setting-text">
-                  Abmelden
-                  <small>Meldet dich bei Spotify ab.</small>
-                </span>
+                <Label>Abmelden</Label>
                 <button
                   type="button"
                   className="pill-btn"
@@ -367,10 +376,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
                 </button>
               </div>
               <div className="setting">
-                <span className="setting-text">
-                  Sitzung zurücksetzen
-                  <small>Hilft, wenn Titel nach wenigen Sekunden überspringen. Du meldest dich danach neu an; deine Einstellungen bleiben.</small>
-                </span>
+                <Label info="Hilft, wenn Titel nach wenigen Sekunden überspringen. Du meldest dich danach neu an; deine Einstellungen bleiben.">Sitzung zurücksetzen</Label>
                 {confirmReset ? (
                   <span className="setting-actions">
                     <button type="button" className="pill-btn" onClick={() => setConfirmReset(false)}>

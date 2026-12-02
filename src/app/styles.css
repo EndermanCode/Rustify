@@ -426,6 +426,35 @@ img {
   height: 100%;
 }
 
+.window-controls {
+  display: flex;
+  align-self: stretch;
+  margin-left: 8px;
+}
+
+.window-controls button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  color: var(--text-2);
+  transition: background-color 0.12s;
+}
+
+.window-controls button:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.window-controls .is-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.titlebar-group:not(:has(.window-controls)):last-child {
+  padding-right: 12px;
+}
+
 /* ---------- Shell: sidebar and content ---------- */
 
 .shell {
@@ -2262,6 +2291,83 @@ button.queue-row:active {
   color: var(--text-2);
 }
 
+.setting-text small:empty {
+  display: none;
+}
+
+/* A row that is a switch takes the click anywhere. */
+.setting.is-switch {
+  cursor: default;
+}
+
+/* The name of a setting, with the "i" that says more about it right behind. */
+.setting-label {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.info-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--text-3);
+  transition:
+    color 0.15s,
+    background-color 0.15s,
+    transform 0.25s var(--ease-spring);
+}
+
+.info-btn:hover,
+.info-btn[aria-expanded='true'] {
+  color: var(--text);
+  background: var(--fill);
+}
+
+.info-btn:active {
+  transform: scale(0.88);
+  transition-duration: 0.15s, 0.15s, 0.08s;
+}
+
+/* What the "i" says. It grows out of the button it belongs to and goes back into it. */
+.info-note {
+  position: fixed;
+  z-index: 70;
+  width: max-content;
+  max-width: min(300px, 100vw - 24px);
+  padding: 10px 13px;
+  border-radius: 13px;
+  background: var(--material-sheen), var(--material-menu);
+  backdrop-filter: var(--material-blur);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-float), var(--edge);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--text);
+  text-shadow: var(--text-shade);
+  transition:
+    opacity 0.16s ease,
+    filter 0.16s ease,
+    transform 0.28s var(--ease);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.9);
+    filter: blur(6px);
+  }
+}
+
+.info-note[data-state='closing'] {
+  opacity: 0;
+  transform: scale(0.94);
+  filter: blur(4px);
+  transition-duration: 0.14s, 0.14s, 0.16s;
+}
+
 .setting-slider {
   flex: none;
   width: 190px;
@@ -2310,20 +2416,20 @@ button.queue-row:active {
     width 0.2s;
 }
 
-[aria-checked='true'] > .switch {
+.switch[aria-checked='true'] {
   background: #30c15a;
 }
 
-[aria-checked='true'] > .switch::after {
+.switch[aria-checked='true']::after {
   transform: translateX(18px);
 }
 
 /* The knob stretches towards where it will go while it is held. */
-.setting:active > .switch::after {
+.setting:active:not(:has(.info-btn:active)) > .switch::after {
   width: 27px;
 }
 
-[aria-checked='true'].setting:active > .switch::after {
+.setting:active:not(:has(.info-btn:active)) > .switch[aria-checked='true']::after {
   transform: translateX(13px);
 }
 

@@ -114,6 +114,13 @@ export const MiniPlayerIcon = icon(
 )
 export const ExpandIcon = icon(<path {...stroke} d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />)
 export const QueueAddIcon = icon(<path {...stroke} d="M4 7h11M4 12h7M4 17h7M17 12v7M13.500 15.500h7" />)
+export const InfoIcon = icon(
+  <>
+    <circle {...stroke} cx="12" cy="12" r="8.750" />
+    <path {...stroke} d="M12 11v5.500" />
+    <circle cx="12" cy="7.700" r="1.150" />
+  </>
+)
 export const PlusCircleIcon = icon(
   <g {...stroke}>
     <circle cx="12" cy="12" r="8.5" />
