@@ -1,11 +1,12 @@
 //! Listens to what the default output device is playing ("loopback").
 
-/// Listens until `stop` is set or `on_reading` returns false, and calls `on_reading` fifty times a second
-/// while there is sound; in silence it says nothing. Blocks, so it wants a thread of its own. Trouble (no
-/// device, a device that went away) is reported to `log` and tried again; the output device being
-/// switched is followed.
+/// Listens until `stop` is set or `on_poll` returns false. `on_poll` is called every few milliseconds
+/// with the readings that became complete since the last call: fifty a second while there is sound,
+/// none in silence or while the device cannot be reached. Blocks, so it wants a thread of its own.
+/// Trouble (no device, a device that went away) is reported to `log` and tried again; the output device
+/// being switched is followed.
 #[cfg(not(windows))]
-pub fn run(_stop: &std::sync::atomic::AtomicBool, _on_reading: impl FnMut([f32; 6]) -> bool, mut log: impl FnMut(&str)) {
+pub fn run(_stop: &std::sync::atomic::AtomicBool, _on_poll: impl FnMut(&[[f32; 6]]) -> bool, mut log: impl FnMut(&str)) {
     log("listening to the output is only possible on Windows");
 }
 
@@ -42,14 +43,14 @@ mod windows {
         DeviceChanged,
     }
 
-    pub fn run(stop: &AtomicBool, mut on_reading: impl FnMut([f32; 6]) -> bool, mut log: impl FnMut(&str)) {
+    pub fn run(stop: &AtomicBool, mut on_poll: impl FnMut(&[[f32; 6]]) -> bool, mut log: impl FnMut(&str)) {
         // Already initialised is fine too; a real failure shows up in the first call below.
         let _ = initialize_mta();
         let mut reported = String::new();
         let mut wait = RETRY_FIRST;
         while !stop.load(Ordering::Relaxed) {
             let started = Instant::now();
-            match listen(stop, &mut on_reading, &mut log) {
+            match listen(stop, &mut on_poll, &mut log) {
                 Ok(End::Stopped) => break,
                 Ok(End::DeviceChanged) => {
                     log("output device changed");
@@ -67,9 +68,16 @@ mod windows {
                         log(&format!("cannot listen: {text}"));
                         reported = text;
                     }
+                    // Whoever is listening goes on being asked, so that what they show dies away
+                    // instead of standing still.
                     let until = Instant::now() + wait;
-                    while Instant::now() < until && !stop.load(Ordering::Relaxed) {
-                        sleep(POLL * 5);
+                    let mut wanted = true;
+                    while wanted && Instant::now() < until && !stop.load(Ordering::Relaxed) {
+                        wanted = on_poll(&[]);
+                        sleep(POLL);
+                    }
+                    if !wanted {
+                        break;
                     }
                     wait = (wait * 2).min(RETRY_MAX);
                 }
@@ -78,7 +86,7 @@ mod windows {
         log("stopped listening");
     }
 
-    fn listen(stop: &AtomicBool, on_reading: &mut impl FnMut([f32; 6]) -> bool, log: &mut impl FnMut(&str)) -> Result<End, Box<dyn Error>> {
+    fn listen(stop: &AtomicBool, on_poll: &mut impl FnMut(&[[f32; 6]]) -> bool, log: &mut impl FnMut(&str)) -> Result<End, Box<dyn Error>> {
         let enumerator = DeviceEnumerator::new()?;
         let device = enumerator.get_default_device(Direction::Render)?;
         let id = device.get_id()?;
@@ -104,6 +112,7 @@ mod windows {
 
         let mut bytes = VecDeque::new();
         let mut samples = Vec::new();
+        let mut readings = Vec::new();
         let mut meter = Meter::new(layout.rate);
         let mut silent = 0u32;
         let mut checked = Instant::now();
@@ -119,16 +128,16 @@ mod windows {
             samples.clear();
             mono(&bytes.make_contiguous()[..whole], &layout, &mut samples);
             bytes.drain(..whole);
-            let mut wanted = true;
+            readings.clear();
             for &sample in &samples {
                 if let Some(reading) = meter.push(sample) {
                     silent = if reading[1] < SILENCE { silent + 1 } else { 0 };
                     if silent <= SILENT_READINGS {
-                        wanted &= on_reading(reading);
+                        readings.push(reading);
                     }
                 }
             }
-            if !wanted {
+            if !on_poll(&readings) {
                 break End::Stopped;
             }
             if checked.elapsed() >= DEVICE_CHECK {

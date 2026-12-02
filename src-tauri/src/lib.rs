@@ -312,7 +312,8 @@ pub fn run() {
             background_get,
             background_set,
             audio::audio_start,
-            audio::audio_stop
+            audio::audio_stop,
+            audio::audio_new_song
         ])
         .setup(move |app| {
             // Diagnostics from the engine script (errors, self-test results). Never contains tokens.

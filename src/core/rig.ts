@@ -6,7 +6,7 @@
 // music; everything else about the brightness changes slowly.
 
 import type { Rgb } from './accent'
-import type { StageSignal } from './stage'
+import type { StageSignal } from './signal'
 
 /** Lamps on the truss, evenly spread from left to right. */
 export const FIXTURES = 10

@@ -3,7 +3,7 @@
 
 import type { Rgb } from '../../core/accent'
 import { createRig, type RigFrame, type Show } from '../../core/rig'
-import type { StageSignal } from '../../core/stage'
+import type { StageSignal } from '../../core/signal'
 import { subscribe } from './signal'
 
 export interface Scene {

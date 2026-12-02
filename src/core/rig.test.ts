@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Rgb } from './accent'
 import { createRig, FIXTURES, type Rig, type RigFrame, type RigInput } from './rig'
-import type { StageSignal } from './stage'
+import type { StageSignal } from './signal'
 
 const PALETTE: Rgb[] = [
   { r: 255, g: 40, b: 40 },

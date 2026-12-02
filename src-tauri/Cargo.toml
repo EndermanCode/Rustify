@@ -12,6 +12,10 @@ name = "rustify_lib"
 [workspace]
 members = ["loopback"]
 
+# Its tests run seconds of sound through the filters, sample by sample; unoptimised that takes minutes.
+[profile.dev.package.rustify-loopback]
+opt-level = 3
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
