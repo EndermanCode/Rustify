@@ -30,7 +30,9 @@ Die App ist eine Tauri-2-Anwendung (Rust) mit zwei Fenstern:
 - **Hauptfenster:** die eigene React-Oberfläche.
 - **Engine-Fenster (unsichtbar):** Spotifys offizieller Web-Player `open.spotify.com` in Microsofts WebView2. Er übernimmt Login, Kopierschutz und Ton und wird nur zum Anmelden sichtbar.
 
-Ein in das Engine-Fenster eingefügtes Skript beobachtet den Datenverkehr der Seite und spricht dieselben internen Schnittstellen an wie sie: den geteilten Wiedergabe-Status (inklusive Queue), die GraphQL-Abfragen für Suche und Bibliothek, die Player-Befehle und die Lyrics. Beide Fenster tauschen sich über Tauri-Events aus.
+Ein in das Engine-Fenster eingefügtes Skript beobachtet den Datenverkehr der Seite und spricht dieselben internen Schnittstellen an wie sie: den geteilten Wiedergabe-Status (inklusive Queue), die GraphQL-Abfragen für Suche und Bibliothek, die Player-Befehle und die Lyrics.
+
+Zwischen den Fenstern vermittelt die Rust-Hülle (`src-tauri/src/hub.rs`). Die Engine meldet ihren Status und – nur wenn sich etwas geändert hat (`src/core/news.ts`) – was gerade läuft; die Hülle merkt sich beides, reicht es nummeriert an die Oberfläche weiter und gibt es einer Oberfläche, die erst später startet, auf Nachfrage sofort. Fragen und Befehle der Oberfläche gehen als `engine_call` an die Hülle: Sie vergibt die Nummer, schickt den Aufruf ans Engine-Skript, wartet auf die Antwort (20 s, beim Start 45 s) und hält Aufrufe zurück, bis die Engine zuhört. Die Befehle aus dem Infobereich nehmen denselben Weg, und der Tooltip dort nennt den laufenden Titel.
 
 ### Der Start
 
@@ -135,7 +137,7 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 | `src/platform` | Verbindung der Oberfläche zur Engine, zum Mithören und zum Speicher der Hülle, plus Beispiel-Engine und Beispiel-Ton für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles |
 | `src/app/stage` | Die Bühne: Signal pro Frame (`signal.ts`), laufende Show (`show.ts`), Strahler, Leinwand |
-| `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart, Speicher (`store.rs`) |
+| `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart, Speicher (`store.rs`), Vermittlung zwischen den Fenstern (`hub.rs`) |
 | `src-tauri/loopback` | Eigenes Crate: Mithören des Ausgabegeräts und Filterbank, ohne Abhängigkeit von Tauri |
 | `reference/spike` | Testskripte aus der Machbarkeitsprüfung |
 

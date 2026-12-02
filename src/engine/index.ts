@@ -1,6 +1,7 @@
 // Entry point of the script injected into Spotify's web player, before any of the page's own code runs.
 
 import { completeTrack, stateFromCluster } from '../core/mappers'
+import { news, type Told } from '../core/news'
 import { DJ_URI, EVENTS, type EngineStatus, type PlayerState, type RpcReply, type RpcRequest, type Track } from '../core/protocol'
 import { api, currentSong } from './api'
 import { installHooks, onChange, pruneElements, reached, session, setLoggedIn, sinceStart } from './net'
@@ -81,9 +82,16 @@ function start(): void {
     lastStatus = key
     emit(EVENTS.status, current)
   }
-  const announceState = (): void => {
+  // The state is announced when something about it changed, or when the UI's idea of the position
+  // has drifted from the real one; see `news`.
+  let told: Told | null = null
+  const announceState = (always = false): void => {
     const current = state()
-    if (current) emit(EVENTS.state, current)
+    if (!current) return
+    const worth = news(always ? null : told, current)
+    if (!worth) return
+    told = worth
+    emit(EVENTS.state, current)
   }
 
   onChange('cluster', () => {
@@ -91,7 +99,7 @@ function start(): void {
     announceState()
   })
   onChange('status', () => announceStatus())
-  onChange('media', announceState)
+  onChange('media', () => announceState())
 
   let detailsTimer: ReturnType<typeof setTimeout> | undefined
   mutations.configure(log)
@@ -99,7 +107,7 @@ function start(): void {
     // Several answers arrive close together; one update covers them.
     loaded() {
       clearTimeout(detailsTimer)
-      detailsTimer = setTimeout(announceState, 120)
+      detailsTimer = setTimeout(() => announceState(), 120)
     },
     problem: (status) => log('track details failed', { status })
   })
@@ -133,8 +141,9 @@ function start(): void {
       log('rpc failed', { method: request.method, error: reply.error })
     }
     emit(EVENTS.reply, reply)
-    // Show the effect of a command without waiting for the next regular update.
-    if (!QUESTIONS.has(request.method)) setTimeout(announceState, 150)
+    // Show the effect of a command without waiting for the next regular update. Said even if nothing
+    // changed: the UI shows play and pause before Spotify confirms, and has to hear when it was wrong.
+    if (!QUESTIONS.has(request.method)) setTimeout(() => announceState(true), 150)
   }
 
   // The Tauri bridge appears shortly after this script starts.
@@ -147,7 +156,7 @@ function start(): void {
       events.listen<RpcRequest>(EVENTS.call, (event) => void handle(event.payload)),
       events.listen(EVENTS.hello, () => {
         announceStatus(true)
-        announceState()
+        announceState(true)
       })
     ]).finally(() => announceStatus(true))
     if (FLAGS.includes('selftest') && onPlayer) void selftest(log, () => status().ready)

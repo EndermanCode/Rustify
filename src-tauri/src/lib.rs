@@ -3,6 +3,7 @@
 
 mod audio;
 mod autostart;
+mod hub;
 mod store;
 mod update;
 
@@ -19,7 +20,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Listener, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
+    AppHandle, Listener, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 
@@ -230,10 +231,21 @@ fn show_main(app: &AppHandle) {
     }
 }
 
-/// Sends a player command to the engine, in the same form the UI uses. Id 0 means nobody waits for the reply.
-fn engine_call(app: &AppHandle, method: &str) {
-    let _ = app.emit("engine:call", serde_json::json!({ "id": 0, "method": method, "args": [] }));
+/// Asks the engine something or has it do something, and gives its answer. Everything the UI wants of
+/// Spotify goes through here.
+#[tauri::command]
+async fn engine_call(app: AppHandle, window: WebviewWindow, method: String, args: serde_json::Value) -> Result<tauri::ipc::Response, String> {
+    own_window(&window)?;
+    hub::ask(&app, method, args).await.map(tauri::ipc::Response::new)
 }
+
+/// What the player is doing right now, for a UI that has just started.
+#[tauri::command]
+fn engine_snapshot(app: AppHandle, window: WebviewWindow) -> Result<hub::Snapshot, String> {
+    own_window(&window)?;
+    Ok(hub::snapshot(&app))
+}
+
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
@@ -255,7 +267,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => show_main(app),
             "quit" => app.exit(0),
-            method => engine_call(app, method),
+            method => hub::tell(app, method),
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
@@ -282,6 +294,7 @@ pub fn run() {
             }
         }))
         .manage(Shell::default())
+        .manage(hub::Hub::default())
         .invoke_handler(tauri::generate_handler![
             engine_visible,
             reset_session,
@@ -291,6 +304,8 @@ pub fn run() {
             update_install,
             autostart_get,
             autostart_set,
+            engine_call,
+            engine_snapshot,
             store_load,
             store_save,
             store_forget_account,
@@ -310,6 +325,11 @@ pub fn run() {
             {
                 let log_path = log_path.clone();
                 app.listen_any("engine:log", move |event| append(&log_path, event.payload()));
+            }
+            // What the engine says goes to the hub, which passes it on to the UI.
+            for (event, heard) in [("engine:status", hub::heard_status as fn(&AppHandle, &str)), ("engine:state", hub::heard_state), ("engine:reply", hub::heard_reply)] {
+                let handle = app.handle().clone();
+                app.listen_any(event, move |event| heard(&handle, event.payload()));
             }
             let note = |what: &str| append(&log_path, &format!("[start] {what} after {} ms", started.elapsed().as_millis()));
 
