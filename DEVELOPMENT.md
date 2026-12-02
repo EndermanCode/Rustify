@@ -58,6 +58,10 @@ Der Wiedergabe-Status kommt als Kopie aus dem anderen Fenster, etwa einmal pro S
 
 Einstellungen, Bibliothek, die zuletzt geöffneten Listen, der zuletzt gespielte Titel samt Warteschlange und das Hintergrundbild liegen als Dateien im Datenordner der App (`src-tauri/src/store.rs`; unter Windows `%APPDATA%\local.spotifyreskin.app`). Die Oberfläche holt sie einmal, bevor sie etwas zeichnet (`src/platform/kept.ts`), und schreibt Änderungen über Befehle zurück. Im Browser-Speicher des Fensters liegt nichts mehr: Den teilt sich die Oberfläche mit Spotifys Seite, und „Sitzung zurücksetzen“ leert ihn. Was eine ältere Version dort abgelegt hat, wird beim ersten Start einmalig übernommen. Die Browser-Vorschau benutzt weiter den Browser-Speicher.
 
+### Glasflächen
+
+Die großen Flächen (Sidebar, Ansicht, Leiste rechts, Player unten) liegen nur über dem Hintergrund, und der ist das schon bis zur Unkenntlichkeit weichgezeichnete Cover. Sie zeichnen ihn deshalb nicht noch einmal weich (`.material-still` in `styles.css`): Das wäre das Teuerste, was das Fenster zeichnet, und nicht zu sehen. Nur über einem eigenen Hintergrundbild (`data-bg="image"` am Wurzelelement, gesetzt in `components/Background.tsx`) bekommen sie die Unschärfe. Menüs, Einstellungen und Meldungen liegen über Inhalt und behalten sie immer.
+
 ### Laden von Listen
 
 Die Engine fragt Spotify so, wie sie es der Seite abgeschaut hat: Sie merkt sich deren letzte Anfrage je Art („Vorlage“) und wiederholt sie mit anderen Angaben. Kennt sie für eine Art noch keine Vorlage, schickt sie die Seite an die passende Adresse und nimmt deren eigene Antwort – das dauert Sekunden. Damit das selten nötig ist:
@@ -117,7 +121,7 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 | `src/core` | Reine Logik mit Tests: Speicher für Zustand (`store.ts`, `share.ts`), Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Farben aus dem Cover, Zählung beim Nachladen (`paging.ts`), Aufbewahren von Antworten (`keep.ts`) |
 | `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
 | `src/platform` | Verbindung der Oberfläche zur Engine und zum Speicher der Hülle, plus Beispiel-Engine für den Browser |
-| `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles |
+| `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles. Aufteilung des Fensters: Titelleiste mit Suchfeld, links die Bibliothek mit Filter, daneben die Ansicht in einer eigenen Fläche, unten über die ganze Breite der Player (`App.tsx`, `components/TransportBar.tsx`); was Titelleiste, Sidebar und Ansichten teilen, steht in `browse.ts` |
 | `src/app/stage` | Die Bühne von Now Playing: Leinwand aus groben LED-Pixeln (`LedWall.tsx`), Styles |
 | `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart, Speicher (`store.rs`), Vermittlung zwischen den Fenstern (`hub.rs`) |
 | `reference/spike` | Testskripte aus der Machbarkeitsprüfung |

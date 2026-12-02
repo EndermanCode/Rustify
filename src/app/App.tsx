@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { engine } from '../platform/engine'
 import { rememberedLibrary } from './cache'
 import { Background } from './components/Background'
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon, LibraryIcon, MiniPlayerIcon, NoteIcon, SearchIcon, WarningIcon } from './components/icons'
+import { inFilter, LIBRARY_FILTERS, setLibraryFilter, setSearchText, useLibraryFilter, useSearchText } from './browse'
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, GearIcon, LibraryIcon, MiniPlayerIcon, NoteIcon, SearchIcon, WarningIcon } from './components/icons'
 import type { Entity } from '../core/protocol'
 import { smallArt, Thumb } from './components/lists'
 import { MenuProvider } from './components/Menu'
@@ -18,7 +19,7 @@ import { freshLogin } from './session'
 import { getSettings, useSettings } from './settings'
 import { applyAccent, paletteOf } from './theme/accent'
 import { useUpdate } from './update'
-import { ArtistView, LibraryView, ListView, SearchView } from './views/Browse'
+import { ArtistView, Chips, LibraryView, ListView, SearchView } from './views/Browse'
 import { MiniPlayer } from './views/MiniPlayer'
 import { NowPlaying } from './views/NowPlaying'
 import { SidePanel } from './views/SidePanel'
@@ -80,28 +81,27 @@ const SidebarRow = memo(function SidebarRow({ item, current }: { item: Entity; c
   )
 })
 
-const Sidebar = memo(function Sidebar({ onNowPlaying, hasTrack }: { onNowPlaying(): void; hasTrack: boolean }) {
+/** The library, always at hand: its parts to choose from, and everything in the chosen one. */
+const Sidebar = memo(function Sidebar() {
   const library = usePlayerValue((data) => data.library)
   const nav = useNav()
   const route = useRoute()
+  const filter = useLibraryFilter()
   const openUri = 'uri' in route ? route.uri : null
+  const shown = useMemo(() => (library.status === 'ready' ? library.data.filter((item) => inFilter(item, filter)) : []), [library, filter])
 
   return (
-    <nav className="sidebar material-thick" aria-label="Navigation">
-      <button type="button" className={`nav-item${route.view === 'search' ? ' is-current' : ''}`} onClick={() => nav.go({ view: 'search' })}>
-        <SearchIcon size={18} /> Suche
-      </button>
+    <nav className="sidebar material-thick material-still" aria-label="Bibliothek">
       <button type="button" className={`nav-item${route.view === 'library' ? ' is-current' : ''}`} onClick={() => nav.go({ view: 'library' })}>
         <LibraryIcon size={18} /> Bibliothek
       </button>
-      {hasTrack && (
-        <button type="button" className="nav-item" onClick={onNowPlaying}>
-          <NoteIcon size={18} /> Now Playing
-        </button>
-      )}
-      <h2>Sammlung</h2>
-      <ul className="sidebar-list">
-        {library.status === 'ready' && library.data.map((item) => <SidebarRow key={item.uri} item={item} current={item.uri === openUri} />)}
+      <Chips label="Teil der Bibliothek" value={filter} options={LIBRARY_FILTERS} onChange={setLibraryFilter} />
+      {/* Keyed by the part shown, so that another part starts at its top. */}
+      <ul key={filter} className="sidebar-list">
+        {shown.map((item) => (
+          <SidebarRow key={item.uri} item={item} current={item.uri === openUri} />
+        ))}
+        {library.status === 'ready' && shown.length === 0 && <li className="sidebar-note">Hier ist noch nichts.</li>}
         {library.status === 'error' && (
           <li className="sidebar-note">
             Die Sammlung konnte nicht geladen werden.
@@ -116,6 +116,68 @@ const Sidebar = memo(function Sidebar({ onNowPlaying, hasTrack }: { onNowPlaying
     </nav>
   )
 })
+
+/**
+ * The search field in the title bar. Typing into it brings up what was found; emptying it leaves
+ * whatever view is open where it is.
+ */
+function SearchBox({ onSearch }: { onSearch(): void }) {
+  const text = useSearchText()
+  const input = useRef<HTMLInputElement>(null)
+  // Ctrl+K from anywhere lands here.
+  useEffect(() => {
+    const focus = (): void => {
+      input.current?.focus()
+      input.current?.select()
+    }
+    window.addEventListener(FOCUS_SEARCH, focus)
+    return () => window.removeEventListener(FOCUS_SEARCH, focus)
+  }, [])
+
+  return (
+    <label className="search-input">
+      <SearchIcon size={17} />
+      <input
+        ref={input}
+        value={text}
+        placeholder="Songs, Künstler, Alben und Playlists"
+        aria-label="Suche"
+        spellCheck={false}
+        onChange={(e) => {
+          setSearchText(e.target.value)
+          if (e.target.value.trim()) onSearch()
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && text.trim()) onSearch()
+          if (e.key === 'Escape') {
+            // Handled here: it must not also close what is behind the field.
+            e.stopPropagation()
+            if (text) setSearchText('')
+            else e.currentTarget.blur()
+          }
+        }}
+      />
+      {text ? (
+        <button
+          type="button"
+          className="icon-btn is-small"
+          aria-label="Suche leeren"
+          onClick={() => {
+            setSearchText('')
+            input.current?.focus()
+          }}
+        >
+          <CloseIcon size={14} />
+        </button>
+      ) : (
+        <kbd>Strg K</kbd>
+      )}
+    </label>
+  )
+}
+
+/** Sent to the window to put the cursor into the search field. */
+const FOCUS_SEARCH = 'rustify:focus-search'
 
 /** A short message at the bottom of the window. It leaves the way it came, so it stays for the length of its exit. */
 function ToastView() {
@@ -199,7 +261,7 @@ function Shell() {
     setSettingsOpen(false)
     void engine.shell.miniPlayer(on).catch(() => setMiniState(false))
   }, [])
-  const showNowPlaying = useCallback(() => setNowPlaying(true), [])
+  const showSearch = useCallback(() => nav.go({ view: 'search' }), [nav])
   const hideNowPlaying = useCallback(() => setNowPlaying(false), [])
   const flipNowPlaying = useCallback(() => setNowPlaying((v) => !v), [])
 
@@ -270,7 +332,7 @@ function Shell() {
       return
     }
     if (!loggedIn) return
-    if (ctrl && key === 'k') return done(), nav.go({ view: 'search' })
+    if (ctrl && key === 'k') return done(), setNowPlaying(false), void setTimeout(() => window.dispatchEvent(new Event(FOCUS_SEARCH)))
     if (ctrl && key === 'l') return done(), setNowPlaying((v) => !v)
     if (ctrl && key === 'm') return done(), setMini(!mini)
     if (ctrl && key === ',') return done(), setSettingsOpen((v) => !v)
@@ -353,6 +415,7 @@ function Shell() {
             </>
           )
         }
+        center={!sheetOpen && <SearchBox onSearch={showSearch} />}
         right={
           <>
             <button type="button" className="icon-btn is-small" aria-label="Mini-Player" title="Mini-Player (Strg + M)" onClick={() => setMini(true)}>
@@ -366,12 +429,15 @@ function Shell() {
       />
 
       <div className="shell" inert={sheetOpen}>
-        <Sidebar hasTrack={track !== null} onNowPlaying={showNowPlaying} />
-        <div className="content" key={routeKey(route)} data-direction={history.direction}>
-          {route.view === 'search' && <SearchView />}
-          {route.view === 'library' && <LibraryView />}
-          {route.view === 'list' && <ListView uri={route.uri} />}
-          {route.view === 'artist' && <ArtistView uri={route.uri} />}
+        <Sidebar />
+        <div className="content material-thick material-still">
+          {/* Keyed by where it is, so that every view arrives afresh and scrolled to its top. */}
+          <div className="content-scroll" key={routeKey(route)} data-direction={history.direction}>
+            {route.view === 'search' && <SearchView />}
+            {route.view === 'library' && <LibraryView />}
+            {route.view === 'list' && <ListView uri={route.uri} />}
+            {route.view === 'artist' && <ArtistView uri={route.uri} />}
+          </div>
         </div>
         {sidePanel && <SidePanel kind={sidePanel} />}
       </div>

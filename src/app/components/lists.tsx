@@ -9,7 +9,7 @@ import { lookUpLiked, setLiked } from '../likes'
 import { cache } from '../cache'
 import { aheadOnHover } from '../data'
 import { notify, play, playerNow, run, toggle, useContextMark, useIsPending, usePlayMark } from '../player'
-import { MoreIcon, NoteIcon, PauseIcon, PlayIcon } from './icons'
+import { ClockIcon, MoreIcon, NoteIcon, PauseIcon, PlayIcon } from './icons'
 import { useMenu, type MenuItem } from './Menu'
 
 // Pictures from the cache are complete before the load event could be heard.
@@ -117,6 +117,8 @@ interface TrackRowsProps {
   numbered?: boolean
   /** Further menu entries for a row, e.g. removing it from the list being shown. */
   menuExtra?(track: Track, index: number): MenuItem[]
+  /** Says above the rows what their columns are; for a list that is a view of its own. */
+  head?: boolean
 }
 
 interface TrackRowProps {
@@ -163,7 +165,7 @@ const TrackRow = memo(function TrackRow({ track, index, showAlbum, numbered, onP
   )
 })
 
-export function TrackRows({ tracks, onPlay, showAlbum, numbered, menuExtra }: TrackRowsProps) {
+export function TrackRows({ tracks, onPlay, showAlbum, numbered, menuExtra, head }: TrackRowsProps) {
   const trackMenu = useTrackMenu()
   // The rows are handed functions that never change and that look up here what is current.
   const latest = useRef({ tracks, onPlay, menuExtra, trackMenu })
@@ -179,11 +181,23 @@ export function TrackRows({ tracks, onPlay, showAlbum, numbered, menuExtra }: Tr
   }, [])
 
   return (
-    <ol className={`tracks${showAlbum ? ' has-album' : ''}`}>
-      {keyed(tracks).map(([key, track], i) => (
-        <TrackRow key={key} track={track} index={i} showAlbum={showAlbum} numbered={numbered} onPlay={playAt} menuOf={menuAt} />
-      ))}
-    </ol>
+    <div className={`track-list${showAlbum ? ' has-album' : ''}`}>
+      {head && tracks.length > 0 && (
+        <div className="tracks-head" aria-hidden="true">
+          <span>{numbered ? '#' : ''}</span>
+          <span>Titel</span>
+          {showAlbum && <span className="track-album">Album</span>}
+          <span className="track-time">
+            <ClockIcon size={15} />
+          </span>
+        </div>
+      )}
+      <ol className="tracks">
+        {keyed(tracks).map(([key, track], i) => (
+          <TrackRow key={key} track={track} index={i} showAlbum={showAlbum} numbered={numbered} onPlay={playAt} menuOf={menuAt} />
+        ))}
+      </ol>
+    </div>
   )
 }
 
@@ -231,7 +245,7 @@ export function Cards({ items }: { items: Entity[] }) {
   useEffect(() => {
     const el = more.current
     if (!el || !rest) return
-    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setShown((n) => n + CARDS_AT_ONCE), { root: el.closest('.content'), rootMargin: '900px' })
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setShown((n) => n + CARDS_AT_ONCE), { root: el.closest('.content-scroll'), rootMargin: '900px' })
     observer.observe(el)
     return () => observer.disconnect()
   }, [rest, shown])

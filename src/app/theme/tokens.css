@@ -45,9 +45,11 @@
   --radius-md: 12px;
   --radius-sm: 8px;
 
-  --titlebar: 44px;
+  --titlebar: 50px;
   --gap: 12px;
-  --sidebar: 272px;
+  --sidebar: 288px;
+  /* Height of the bar along the bottom that holds the player. */
+  --dock: 84px;
   /* The optional panel on the right; these take real sizes only while it is shown. */
   --panel: 0px;
   --panel-gap: 0px;

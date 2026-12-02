@@ -1,26 +1,34 @@
 // The browsing views: search, library, track lists (playlist / album / liked songs) and artist pages.
 
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { hasMore, withoutEntry, withPage } from '../../core/paging'
 import { DJ_URI, type Track, type TrackList } from '../../core/protocol'
 import { engine } from '../../platform/engine'
 import { NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
+import { inFilter, LIBRARY_FILTERS, setLibraryFilter, useLibraryFilter, useSearchText } from '../browse'
 import { cache } from '../cache'
 import { Art, Cards, Empty, Loading, TrackRows } from '../components/lists'
 import { notify, play, playerNow, toggle, useContextMark, useEngineData, useIsPending, usePlayerValue } from '../player'
 
-/** The search text survives leaving the search view and coming back. */
-let lastSearch = ''
+/** A row of choices of which one is on, as for the parts of the library. */
+export function Chips<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
+  return (
+    <div className="chips" role="radiogroup" aria-label={label}>
+      {options.map(([key, text]) => (
+        <button key={key} type="button" className="chip" role="radio" aria-checked={key === value} onClick={() => onChange(key)}>
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
 
+/** What was found for the text in the search field, which is in the title bar. */
 export function SearchView() {
-  const [text, setText] = useState(lastSearch)
-  const [query, setQuery] = useState(lastSearch.trim())
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => inputRef.current?.select(), [])
+  const text = useSearchText()
+  const [query, setQuery] = useState(text.trim())
   // Search as you type, but only once typing pauses.
   useEffect(() => {
-    lastSearch = text
     const t = setTimeout(() => setQuery(text.trim()), 400)
     return () => clearTimeout(t)
   }, [text])
@@ -29,13 +37,9 @@ export function SearchView() {
 
   return (
     <div className="view">
-      <label className="search-input">
-        <SearchIcon size={20} />
-        <input ref={inputRef} value={text} placeholder="Songs, Künstler, Alben und Playlists" spellCheck={false} onChange={(e) => setText(e.target.value)} />
-      </label>
       {!query ? (
         <Empty icon={<SearchIcon size={30} />} title="Wonach möchtest du suchen?">
-          Songs, Künstler, Alben und Playlists – tippe einfach los.
+          Songs, Künstler, Alben und Playlists – tippe oben einfach los.
         </Empty>
       ) : result.status !== 'ready' ? (
         <Loading result={result} shape="tracks" />
@@ -45,6 +49,7 @@ export function SearchView() {
         </Empty>
       ) : (
         <>
+          <h1 className="view-title">Ergebnisse für „{query}“</h1>
           {result.data.tracks.length > 0 && (
             <section>
               <h2>Songs</h2>
@@ -68,17 +73,27 @@ export function SearchView() {
 
 export function LibraryView() {
   const result = usePlayerValue((data) => data.library)
+  const filter = useLibraryFilter()
+  const shown = useMemo(() => (result.status === 'ready' ? result.data.filter((item) => inFilter(item, filter)) : []), [result, filter])
   return (
     <div className="view">
-      <h1 className="view-title">Bibliothek</h1>
+      <header className="view-bar">
+        <h1 className="view-title">Bibliothek</h1>
+        <Chips label="Teil der Bibliothek" value={filter} options={LIBRARY_FILTERS} onChange={setLibraryFilter} />
+      </header>
       {result.status !== 'ready' ? (
         <Loading result={result} shape="cards" />
       ) : result.data.length === 0 ? (
         <Empty icon={<NoteIcon size={30} />} title="Deine Bibliothek ist leer">
           Was du bei Spotify speicherst, erscheint hier.
         </Empty>
+      ) : shown.length === 0 ? (
+        <Empty icon={<NoteIcon size={30} />} title="Hier ist noch nichts">
+          In diesem Teil deiner Bibliothek hast du noch nichts gespeichert.
+        </Empty>
       ) : (
-        <Cards items={result.data} />
+        // Keyed by the part shown, so that another part starts at its top.
+        <Cards key={filter} items={shown} />
       )}
     </div>
   )
@@ -155,7 +170,7 @@ function useMoreTracks(list: TrackList | null): { state: 'idle' | 'loading' | 'd
     const el = sentinel.current
     if (!el || !more || state !== 'idle') return
     // Measured against the scrolling view itself; against the window, the margin would not reach past the view's edge.
-    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadRef.current(), { root: el.closest('.content'), rootMargin: '1500px' })
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadRef.current(), { root: el.closest('.content-scroll'), rootMargin: '1500px' })
     observer.observe(el)
     return () => observer.disconnect()
   }, [more, state, list?.covered])
@@ -224,6 +239,7 @@ export function ListView({ uri }: { uri: string }) {
         </Empty>
       )}
       <TrackRows
+        head
         tracks={tracks}
         numbered={isAlbum}
         showAlbum={!isAlbum}

@@ -41,7 +41,7 @@ export function SidePanel({ kind }: { kind: Exclude<Settings['sidePanel'], 'off'
 
   return (
     // Keyed by its kind, so choosing another one in the settings brings it in afresh.
-    <aside key={kind} className={`panel panel-${kind} material-thick`} aria-label={PANEL_TITLE[kind]}>
+    <aside key={kind} className={`panel panel-${kind} material-thick material-still`} aria-label={PANEL_TITLE[kind]}>
       {kind === 'queue' && (
         <div className="panel-scroll">
           <h2>Läuft gerade</h2>

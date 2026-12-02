@@ -225,7 +225,7 @@ function Stage({ clip, onClipFail }: StageProps) {
 }
 
 /** What lies behind the sheet and follows its movement: see `--sheet` in the styles. */
-const RECEDING = '.shell, .dock'
+const RECEDING = '.shell'
 const HYSTERESIS_PX = 8
 /** Fraction of the height the projected end point must pass for a release to dismiss the sheet. */
 const DISMISS_AT = 0.4

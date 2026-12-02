@@ -33,7 +33,7 @@
   top: calc(var(--titlebar) + 6px);
   left: 28px;
   right: 28px;
-  bottom: 104px;
+  bottom: calc(var(--dock) + 2 * var(--gap) + 2px);
   display: grid;
   /* Equal side columns keep the picture on the window's centre line. */
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -431,6 +431,11 @@ button.lower-link:focus-visible {
 
   .now {
     grid-column: 1;
+  }
+
+  /* With room for two columns only, the setlist gives way to the lyrics. */
+  .setlist {
+    display: none;
   }
 
   .led-wall > .clock,
