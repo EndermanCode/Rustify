@@ -1,7 +1,7 @@
 /* ---------- The stage (Now Playing) ---------- */
 
-/* From back to front: the hall, the screen with its pixels, the picture on it, the light of the lamps,
-   and in front of the light everything that is to be read. */
+/* From back to front: the hall, the screen with its pixels, the picture on it, and in front of it
+   everything that is to be read. */
 .stage {
   position: absolute;
   inset: 0;
@@ -27,46 +27,10 @@
   background: linear-gradient(180deg, rgb(var(--accent) / 0.07), transparent 60%);
 }
 
-/* The bar the lamps hang from: two rails with struts between them. */
-.truss {
-  position: absolute;
-  top: calc(var(--titlebar) + 2px);
-  left: 0;
-  right: 0;
-  z-index: 3;
-  height: 15px;
-  background:
-    repeating-linear-gradient(60deg, transparent 0 9px, rgb(255 255 255 / 0.1) 9px 11px), repeating-linear-gradient(-60deg, transparent 0 9px, rgb(255 255 255 / 0.1) 9px 11px),
-    linear-gradient(180deg, rgb(255 255 255 / 0.2) 0 2px, rgb(10 10 14 / 0.85) 2px calc(100% - 2px), rgb(255 255 255 / 0.14) calc(100% - 2px));
-  pointer-events: none;
-}
-
-/* A lamp. */
-.truss i {
-  position: absolute;
-  top: calc(100% + 3px);
-  width: 20px;
-  height: 15px;
-  margin-left: -10px;
-  border-radius: 3px 3px 10px 10px;
-  background: linear-gradient(180deg, #23232c, #0b0b10);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14);
-}
-
-.truss i::before {
-  content: '';
-  position: absolute;
-  left: 8px;
-  bottom: 100%;
-  width: 4px;
-  height: 3px;
-  background: #1a1a22;
-}
-
 /* The screen. Three columns: the setlist, the picture, the lyrics; the clock sits in the upper corner. */
 .led-wall {
   position: absolute;
-  top: calc(var(--titlebar) + 46px);
+  top: calc(var(--titlebar) + 6px);
   left: 28px;
   right: 28px;
   bottom: 104px;
@@ -168,11 +132,11 @@
   gap: 18px;
 }
 
-/* The picture takes what the height of the window leaves after the truss, the title and the dock. */
+/* The picture takes what the height of the window leaves after the title and the dock. */
 .led-picture {
   position: relative;
   z-index: 1;
-  height: min(34vw, 540px, 100vh - 356px);
+  height: min(34vw, 580px, 100vh - 316px);
   aspect-ratio: 1;
   display: grid;
   place-items: center;

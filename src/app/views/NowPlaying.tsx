@@ -17,7 +17,7 @@ import { routeForUri, useNav } from '../nav'
 import { play, run, skipTo, useEngineData, useIsPending, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
 import { useCrossfade } from '../presence'
 import { useSettings } from '../settings'
-import { LedBackdrop, LedPicture, Truss } from '../stage/LedWall'
+import { LedBackdrop, LedPicture } from '../stage/LedWall'
 
 // Lines light up slightly early so the eye arrives before the voice.
 const LEAD_MS = 180
@@ -169,8 +169,7 @@ function Setlist({ track }: { track: Track }) {
 }
 
 /**
- * The stage: a screen showing what is playing and its lyrics, the setlist beside it, a truss of lamps
- * above and their light over everything.
+ * The stage: a screen showing what is playing and its lyrics, with the setlist beside it.
  */
 function Stage({ clip, onClipFail }: StageProps) {
   const settings = useSettings()
@@ -186,7 +185,6 @@ function Stage({ clip, onClipFail }: StageProps) {
   return (
     <div className={`stage lyrics-${settings.lyricSize}${settings.showClock ? '' : ' no-clock'}${clip ? ' has-clip' : ''}`} data-playing={isPlaying}>
       <div className="stage-venue" aria-hidden="true" />
-      <Truss />
       <div className="led-wall">
         <LedBackdrop cover={track.cover} video={video} moving={isPlaying && !REDUCED_MOTION.matches} />
         <Setlist track={track} />

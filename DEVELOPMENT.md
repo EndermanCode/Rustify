@@ -118,7 +118,7 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 | `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
 | `src/platform` | Verbindung der Oberfläche zur Engine und zum Speicher der Hülle, plus Beispiel-Engine für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles |
-| `src/app/stage` | Die Bühne von Now Playing: Leinwand aus groben LED-Pixeln und Traverse (`LedWall.tsx`), Styles |
+| `src/app/stage` | Die Bühne von Now Playing: Leinwand aus groben LED-Pixeln (`LedWall.tsx`), Styles |
 | `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart, Speicher (`store.rs`), Vermittlung zwischen den Fenstern (`hub.rs`) |
 | `reference/spike` | Testskripte aus der Machbarkeitsprüfung |
 

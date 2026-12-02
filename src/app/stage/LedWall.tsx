@@ -22,9 +22,6 @@ interface BackdropProps {
   moving: boolean
 }
 
-/** How many lamps hang from the truss. */
-const LAMPS = 10
-
 /** Fills the wall it is placed in: the pixels, the grid of LEDs over them, and the brightness of it all. */
 export function LedBackdrop({ cover, video, moving }: BackdropProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -123,17 +120,6 @@ export function LedPicture({ cover, clip, playing, video, onClipFail }: PictureP
         <img key={layer.key} src={layer.item} alt="" draggable={false} />
       ))}
       {clip && <video key={clip} ref={video} src={clip} muted loop playsInline preload="auto" disablePictureInPicture onCanPlay={(e) => (e.currentTarget.dataset.ready = '')} onError={onClipFail} />}
-    </div>
-  )
-}
-
-/** The bar the lamps hang from, across the top of the stage. */
-export function Truss() {
-  return (
-    <div className="truss" aria-hidden="true">
-      {Array.from({ length: LAMPS }, (_, i) => (
-        <i key={i} style={{ left: `${((i + 0.5) / LAMPS) * 100}%` }} />
-      ))}
     </div>
   )
 }
