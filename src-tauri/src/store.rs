@@ -1,5 +1,5 @@
 //! What the app keeps from one run to the next, as files in its own data folder: the settings, the
-//! library and the lists opened last, and the background picture.
+//! library and the lists opened last, what was playing, and the background picture.
 //!
 //! These used to live in the window's browser storage. That storage is shared with Spotify's page and is
 //! wiped whenever the Spotify session is reset, which took the settings with it; and a background
@@ -14,9 +14,9 @@ use std::{
 
 /// What can be kept, and how large each may be. A name that is not here is refused: the names come
 /// from a window, and a window does not get to pick files.
-const KINDS: [(&str, usize); 3] = [("settings", 64 << 10), ("library", 4 << 20), ("views", 4 << 20)];
+const KINDS: [(&str, usize); 4] = [("settings", 64 << 10), ("library", 4 << 20), ("views", 4 << 20), ("player", 1 << 20)];
 /// What belongs to the account rather than to the app, and goes when the user logs out.
-const OF_ACCOUNT: [&str; 2] = ["library", "views"];
+const OF_ACCOUNT: [&str; 3] = ["library", "views", "player"];
 const BACKGROUND: &str = "background.jpg";
 const BACKGROUND_AT_MOST: usize = 32 << 20;
 
@@ -176,9 +176,11 @@ mod tests {
         store.write("settings", "{}").unwrap();
         store.write("library", "[1]").unwrap();
         store.write("views", "[]").unwrap();
+        store.write("player", "{}").unwrap();
         store.forget_account().unwrap();
         assert_eq!(store.read("library"), serde_json::Value::Null);
         assert_eq!(store.read("views"), serde_json::Value::Null);
+        assert_eq!(store.read("player"), serde_json::Value::Null);
         assert_eq!(store.read("settings"), json!({}));
     }
 

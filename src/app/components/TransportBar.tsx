@@ -15,6 +15,7 @@ export function Transport({ large }: { large?: boolean }) {
   const isPlaying = usePlayback((state) => state?.isPlaying ?? false)
   const shuffle = usePlayback((state) => state?.shuffle ?? false)
   const repeat = usePlayback((state) => state?.repeat ?? 'off')
+  const starting = usePlayerValue((data) => data.starting)
 
   return (
     <div className="transport-buttons">
@@ -26,12 +27,16 @@ export function Transport({ large }: { large?: boolean }) {
       <button type="button" className="icon-btn" aria-label="Vorheriger Titel" onClick={() => run((api) => api.previous())}>
         <PrevIcon />
       </button>
-      <button type="button" className="icon-btn play-btn" aria-label={isPlaying ? 'Pause' : 'Wiedergabe'} onClick={toggle}>
-        {/* Both glyphs are there; one melts into the other instead of being swapped. */}
-        <span className="morph" data-on={isPlaying}>
-          <PauseIcon size={22} />
-          <PlayIcon size={22} />
-        </span>
+      <button type="button" className="icon-btn play-btn" aria-label={starting ? 'Wiedergabe startet, sobald Spotify bereit ist' : isPlaying ? 'Pause' : 'Wiedergabe'} title={starting ? 'Startet, sobald Spotify bereit ist' : undefined} aria-busy={starting} onClick={toggle}>
+        {starting ? (
+          <span className="spinner" />
+        ) : (
+          // Both glyphs are there; one melts into the other instead of being swapped.
+          <span className="morph" data-on={isPlaying}>
+            <PauseIcon size={22} />
+            <PlayIcon size={22} />
+          </span>
+        )}
       </button>
       <button type="button" className="icon-btn" aria-label="Nächster Titel" onClick={() => run((api) => api.next())}>
         <NextIcon />

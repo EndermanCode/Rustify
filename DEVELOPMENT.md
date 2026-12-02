@@ -39,6 +39,7 @@ Bereit ist der Player, sobald Spotifys Seite im Engine-Fenster ihr Token hat, si
 
 - Das Engine-Fenster entsteht vor dem eigenen, damit Spotifys Seite so früh wie möglich lädt.
 - Was die Oberfläche in dieser Zeit fragt oder befiehlt, wartet in der Engine, bis die Seite so weit ist (`sessionReady` in `src/engine/net.ts`, höchstens 20 s nach dem Laden der Seite), statt zu scheitern oder die ladende Seite woandershin zu schicken.
+- Die Oberfläche merkt sich, was lief (`src/core/remember.ts`, in `player.json` im Datenordner), und zeigt es beim nächsten Start sofort, pausiert an der alten Stelle – nur für jemanden, der beim letzten Mal angemeldet war. Sobald Spotify meldet, was wirklich läuft, gilt das. Ein Befehl in der Zwischenzeit wartet in der Engine, bis der Player seinen Status kennt; „Play“ zeigt solange einen Wartekreis.
 - Mit „Mit Windows starten“ trägt sich die App unter `HKCU\…\Run` ein (`src-tauri/src/autostart.rs`) und startet mit `--hidden` unsichtbar im Infobereich. Verlangt die Engine in dieser Zeit nach einer Anmeldung, erscheint Spotifys Fenster erst zusammen mit dem Hauptfenster.
 
 Wie lange der Start gedauert hat, steht im Log (siehe „Diagnose“).
@@ -55,7 +56,7 @@ Der Wiedergabe-Status kommt als Kopie aus dem anderen Fenster, etwa einmal pro S
 
 ### Was die App behält
 
-Einstellungen, Bibliothek, die zuletzt geöffneten Listen und das Hintergrundbild liegen als Dateien im Datenordner der App (`src-tauri/src/store.rs`; unter Windows `%APPDATA%\local.spotifyreskin.app`). Die Oberfläche holt sie einmal, bevor sie etwas zeichnet (`src/platform/kept.ts`), und schreibt Änderungen über Befehle zurück. Im Browser-Speicher des Fensters liegt nichts mehr: Den teilt sich die Oberfläche mit Spotifys Seite, und „Sitzung zurücksetzen“ leert ihn. Was eine ältere Version dort abgelegt hat, wird beim ersten Start einmalig übernommen. Die Browser-Vorschau benutzt weiter den Browser-Speicher.
+Einstellungen, Bibliothek, die zuletzt geöffneten Listen, der zuletzt gespielte Titel samt Warteschlange und das Hintergrundbild liegen als Dateien im Datenordner der App (`src-tauri/src/store.rs`; unter Windows `%APPDATA%\local.spotifyreskin.app`). Die Oberfläche holt sie einmal, bevor sie etwas zeichnet (`src/platform/kept.ts`), und schreibt Änderungen über Befehle zurück. Im Browser-Speicher des Fensters liegt nichts mehr: Den teilt sich die Oberfläche mit Spotifys Seite, und „Sitzung zurücksetzen“ leert ihn. Was eine ältere Version dort abgelegt hat, wird beim ersten Start einmalig übernommen. Die Browser-Vorschau benutzt weiter den Browser-Speicher.
 
 ### Laden von Listen
 

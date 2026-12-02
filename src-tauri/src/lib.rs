@@ -176,6 +176,7 @@ fn store_load(window: WebviewWindow, store: State<'_, store::Store>) -> Result<s
         "settings": store.read("settings"),
         "library": store.read("library"),
         "views": store.read("views"),
+        "player": store.read("player"),
         "background": store.has_background(),
     }))
 }

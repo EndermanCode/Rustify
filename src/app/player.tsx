@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { DJ_URI, positionAt } from '../core/protocol'
 import { engine } from '../platform/engine'
 import { rememberLibrary } from './cache'
-import { fail, playerNow, playingBeforePending, run, setSleep, store, takeState, usePlayback, usePlayerValue } from './playerStore'
+import { fail, forgetRemembered, playerNow, playingBeforePending, run, setSleep, store, takeState, usePlayback, usePlayerValue } from './playerStore'
 
 export { useEngineData, type Loaded } from './data'
 export * from './playerStore'
@@ -67,6 +67,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (loggedIn === null) return
     if (!loggedIn) {
       rememberLibrary(null)
+      forgetRemembered()
       store.set({ library: { status: 'loading' } })
       return
     }

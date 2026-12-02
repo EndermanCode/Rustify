@@ -4,9 +4,11 @@
 
 import { useSyncExternalStore } from 'react'
 import { positionAt, upcoming, type EngineApi, type EngineStatus, type Entity, type PlayerState, type PlayRequest, type QueueEntry, type Track } from '../core/protocol'
+import { fromRemembered, toRemember } from '../core/remember'
 import { sharedState } from '../core/share'
 import { createStore } from '../core/store'
 import { engine } from '../platform/engine'
+import { keptAs, save } from '../platform/kept'
 import { rememberedLibrary } from './cache'
 import type { Loaded } from './data'
 import { everyVisible } from './visible'
@@ -30,17 +32,29 @@ export interface PlayerData {
   library: Loaded<Entity[]>
   /** What the queue shows as coming up, without entries whose title has not arrived yet. */
   upNext: Track[]
+  /**
+   * `state` is what was playing when the app was last open, shown until Spotify says what is playing
+   * now. That takes a few seconds after a start, and nothing can be heard before.
+   */
+  remembered: boolean
+  /** The user asked for playback while the state was still the remembered one; it starts once Spotify is there. */
+  starting: boolean
 }
+
+// Only for someone who was logged in last time; nobody else has anything to be shown.
+const before = rememberedLibrary ? fromRemembered(keptAs('player'), Date.now()) : null
 
 export const store = createStore<PlayerData>({
   status: { loggedIn: null, ready: false, blocked: false },
-  state: null,
+  state: before,
   pending: null,
   toast: null,
   sleep: { kind: 'off' },
   // Starts with what the last session saw, so the playlists are there before Spotify has answered.
   library: rememberedLibrary ? { status: 'ready', data: rememberedLibrary } : { status: 'loading' },
-  upNext: []
+  upNext: before ? before.queue.filter((track) => track.name) : [],
+  remembered: before !== null,
+  starting: false
 })
 
 /** What the player is doing right now, for code that acts on it rather than shows it. */
@@ -127,14 +141,51 @@ function upNextOf(before: PlayerData, state: PlayerState): Track[] {
   return same ? before.upNext : next
 }
 
+/** What is playing is kept this long after it last changed, and where the track is at most this often. */
+const KEEP_AFTER_MS = 1500
+const KEEP_POSITION_EVERY_MS = 20_000
+let keeping: ReturnType<typeof setTimeout> | undefined
+let keepingFor: string | undefined
+let keptTrack: string | undefined
+let keptAt = 0
+
+/** Has what is playing kept for the next start; see `remember.ts`. */
+function keepForNextStart(): void {
+  const uri = store.get().state?.track?.uri
+  // Already on its way for this track. Starting the wait over with every report would mean never
+  // getting there while reports keep coming.
+  if (keeping !== undefined && uri === keepingFor) return
+  clearTimeout(keeping)
+  keepingFor = uri
+  // A new track is kept at once; that a track has played on a little can wait.
+  const wait = uri !== keptTrack ? KEEP_AFTER_MS : Math.max(KEEP_AFTER_MS, keptAt + KEEP_POSITION_EVERY_MS - Date.now())
+  keeping = setTimeout(() => {
+    keeping = undefined
+    const { state, remembered } = store.get()
+    const worth = state && !remembered ? toRemember(state, Date.now()) : null
+    if (!worth) return
+    keptTrack = worth.track?.uri
+    keptAt = Date.now()
+    save('player', worth)
+  }, wait)
+}
+
 /** Takes in what the engine reports. */
 export function takeState(next: PlayerState): void {
   clock = Date.now()
   store.set((now) => {
     const state = sharedState(now.state, next)
-    return { state, upNext: upNextOf(now, state) }
+    return { state, upNext: upNextOf(now, state), remembered: false, starting: false }
   })
   syncTicking()
+  keepForNextStart()
+}
+
+/** Nobody is logged in: what was remembered of the last one is not for whoever comes next. */
+export function forgetRemembered(): void {
+  clearTimeout(keeping)
+  keeping = undefined
+  store.set((now) => (now.remembered ? { state: null, upNext: [], remembered: false, starting: false } : {}))
 }
 
 let toastId = 0
@@ -176,6 +227,18 @@ export function skipTo(entry: QueueEntry): void {
 
 /** Play/pause, shown at once instead of after Spotify's confirmation. */
 export function toggle(): void {
+  // Before Spotify is there nothing can play yet. The wish is passed on, where it waits for the
+  // player, and what is shown says so instead of pretending. What is shown is paused, so the wish is
+  // to play: should it turn out that a phone is playing all along, that is left alone.
+  if (store.get().remembered) {
+    if (store.get().starting) return
+    store.set({ starting: true })
+    engine.api.resume().catch((err: Error) => {
+      store.set({ starting: false })
+      show(err.message, 'error')
+    })
+    return
+  }
   const now = Date.now()
   clock = now
   // Only what a pause changes is new; the track and the queue stay the objects they were.

@@ -169,6 +169,8 @@ export interface EngineApi {
   toggle(): Promise<void>
   /** Pauses if something is playing; does nothing otherwise. */
   pause(): Promise<void>
+  /** Starts playback if nothing is playing; does nothing otherwise. */
+  resume(): Promise<void>
   next(): Promise<void>
   previous(): Promise<void>
   seek(ms: number): Promise<void>

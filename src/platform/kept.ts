@@ -1,5 +1,5 @@
 // What the app keeps from one run to the next: the settings, the library and the lists opened last,
-// and the background picture. In the app the desktop shell keeps them as files; in a plain browser
+// what was playing, and the background picture. In the app the desktop shell keeps them as files; in a plain browser
 // they go to the browser's storage.
 //
 // Everything is fetched once, before the UI draws anything, so that the rest of the app can read it
@@ -8,22 +8,24 @@
 import { invoke } from '@tauri-apps/api/core'
 import { note } from './log'
 
-export type Kind = 'settings' | 'library' | 'views'
+export type Kind = 'settings' | 'library' | 'views' | 'player'
 
 interface Kept {
   settings: unknown
   library: unknown
   views: unknown
+  /** What was playing when the app was last open. */
+  player: unknown
   /** Address of the background picture, to show it; null if there is none. */
   background: string | null
 }
 
 const NATIVE = '__TAURI_INTERNALS__' in window
 /** Where the same things were before the shell kept them, and where the browser preview still has them. */
-const BROWSER_KEY: Record<Kind, string> = { settings: 'reskin.settings', library: 'reskin.library', views: 'reskin.views' }
+const BROWSER_KEY: Record<Kind, string> = { settings: 'reskin.settings', library: 'reskin.library', views: 'reskin.views', player: 'reskin.player' }
 const BROWSER_BACKGROUND = 'reskin.background'
 
-let kept: Kept = { settings: null, library: null, views: null, background: null }
+let kept: Kept = { settings: null, library: null, views: null, player: null, background: null }
 
 function inBrowser(kind: Kind): unknown {
   try {
@@ -58,12 +60,12 @@ export async function loadKept(): Promise<void> {
     } catch {
       /* no storage, no picture */
     }
-    kept = { settings: inBrowser('settings'), library: inBrowser('library'), views: inBrowser('views'), background }
+    kept = { settings: inBrowser('settings'), library: inBrowser('library'), views: inBrowser('views'), player: inBrowser('player'), background }
     return
   }
   try {
-    const [files, picture] = await Promise.all([invoke<{ settings: unknown; library: unknown; views: unknown; background: boolean }>('store_load'), invoke<ArrayBuffer>('background_get')])
-    kept = { settings: files.settings, library: files.library, views: files.views, background: picture.byteLength > 0 ? URL.createObjectURL(new Blob([picture], { type: 'image/jpeg' })) : null }
+    const [files, picture] = await Promise.all([invoke<{ settings: unknown; library: unknown; views: unknown; player: unknown; background: boolean }>('store_load'), invoke<ArrayBuffer>('background_get')])
+    kept = { settings: files.settings, library: files.library, views: files.views, player: files.player, background: picture.byteLength > 0 ? URL.createObjectURL(new Blob([picture], { type: 'image/jpeg' })) : null }
   } catch (err) {
     // Without what was kept the app starts as if for the first time, which beats not starting.
     note('kept things could not be read', String(err))
@@ -116,9 +118,9 @@ export function save(kind: Kind, value: unknown): void {
 
 /** Forgets the library and the lists, for when the user logs out. */
 export function forgetAccount(): void {
-  kept.library = kept.views = null
+  kept.library = kept.views = kept.player = null
   if (NATIVE) invoke('store_forget_account').catch((err) => note('could not forget', String(err)))
-  else forgetInBrowser(['library', 'views'])
+  else forgetInBrowser(['library', 'views', 'player'])
 }
 
 /**

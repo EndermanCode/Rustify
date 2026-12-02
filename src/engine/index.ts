@@ -4,7 +4,7 @@ import { completeTrack, stateFromCluster } from '../core/mappers'
 import { news, type Told } from '../core/news'
 import { DJ_URI, EVENTS, type EngineStatus, type PlayerState, type RpcReply, type RpcRequest, type Track } from '../core/protocol'
 import { api, currentSong } from './api'
-import { installHooks, onChange, pruneElements, reached, session, setLoggedIn, sinceStart } from './net'
+import { installHooks, onChange, pruneElements, reached, session, sessionReady, setLoggedIn, sinceStart } from './net'
 import * as meta from './meta'
 import * as mutations from './mutations'
 import { selftest } from './selftest'
@@ -134,6 +134,9 @@ function start(): void {
     try {
       const method = api[request.method] as (...args: unknown[]) => Promise<unknown>
       if (typeof method !== 'function') throw new Error(`Unbekannter Befehl ${request.method}`)
+      // The UI shows what was playing last time before the player is there, and takes commands. They
+      // wait here until the player knows what is playing: what "play" has to do depends on it.
+      if (!QUESTIONS.has(request.method) && request.method !== 'logout') await sessionReady('state')
       reply.result = await method(...request.args)
     } catch (err) {
       reply.ok = false
@@ -158,7 +161,11 @@ function start(): void {
         announceStatus(true)
         announceState(true)
       })
-    ]).finally(() => announceStatus(true))
+    ]).finally(() => {
+      // Whatever was announced before this point went nowhere: the bridge was not there yet.
+      announceStatus(true)
+      announceState(true)
+    })
     if (FLAGS.includes('selftest') && onPlayer) void selftest(log, () => status().ready)
     if (FLAGS.includes('probe') && onPlayer) setTimeout(() => void probe(), 15_000)
   }, 100)

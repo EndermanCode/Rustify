@@ -496,6 +496,10 @@ export const api: EngineApi = {
     if (intends) await command({ endpoint: 'pause' })
   },
 
+  async resume() {
+    if (!isPlaying()) await api.toggle()
+  },
+
   skipTo: jumpTo,
   next: () => skip('next'),
   previous: () => skip('previous'),

@@ -53,12 +53,14 @@ const BOOT_MS = 20_000
 const has = {
   gql: (): boolean => !!session.gqlHeaders,
   sp: (): boolean => !!session.spHeaders,
-  player: (): boolean => !!(session.spHeaders && session.spclient && session.deviceId)
+  player: (): boolean => !!(session.spHeaders && session.spclient && session.deviceId),
+  state: (): boolean => has.player() && !!session.cluster
 }
 
 /**
  * Resolves once the page has shown what is needed to ask it something: its headers for lists (`gql`),
- * for lyrics and the like (`sp`), or everything a player command takes (`player`). Right after a start
+ * for lyrics and the like (`sp`), everything a player command takes (`player`), or that and what is
+ * playing (`state`), by which a command decides what to do. Right after a start
  * that takes the page a few seconds. Asking earlier used to fail, or sent the page somewhere else in
  * the middle of loading, which only made it slower; now the question waits. Says whether it is there.
  */

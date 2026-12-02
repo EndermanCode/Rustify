@@ -165,6 +165,7 @@ export function createMockEngine(): Engine {
     },
     toggle: async () => set({ isPlaying: !state.isPlaying }),
     pause: async () => set({ isPlaying: false }),
+    resume: async () => set({ isPlaying: true }),
     next: async () => set({ track: state.queue[0] ?? state.track, queue: state.queue.slice(1), positionMs: 0, djSpeaking: false }),
     previous: async () => set({ positionMs: 0 }),
     seek: async (ms) => set({ positionMs: ms }),
