@@ -15,10 +15,10 @@ Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne
 - Klick auf einen Titel der Warteschlange springt dorthin. Für Titel der laufenden Liste startet die Engine die Liste an dieser Stelle neu; für eingereihte Titel und fremde Geräte schickt sie „Weiter“ mit dem Ziel-Eintrag. Ob Spotify gefolgt ist, prüft sie am Wiedergabe-Status und meldet es sonst als Fehler
 - Spielt ein anderes Gerät (Handy, Desktop-App), zeigt die App trotzdem Titel, Cover, Warteschlange und Lyrics und steuert es fern
 - Titel per Kontextmenü zu Playlists und Lieblingssongs hinzufügen oder wieder entfernen; ein Häkchen zeigt, wo er schon ist. Plus-Knopf neben dem laufenden Titel für die Lieblingssongs
-- Uhr mit vier Stilen, drei Größen, Sekunden und Datum (Einstellungen → Uhr)
+- Uhr mit vier Stilen, drei Größen, Sekunden und Datum (Einstellungen → Now Playing)
 - Mini-Player (kleines Fenster, immer im Vordergrund)
 - Symbol im Infobereich mit Wiedergabe-Befehlen; auf Wunsch läuft die Musik beim Schließen weiter
-- Auf Wunsch startet die App mit Windows und wartet im Infobereich (Einstellungen → App); der Player ist dann schon bereit, wenn das Fenster geöffnet wird
+- Auf Wunsch startet die App mit Windows und wartet im Infobereich (Einstellungen → Allgemein); der Player ist dann schon bereit, wenn das Fenster geöffnet wird
 - Sleep-Timer, eigenes Hintergrundbild, Akzentfarbe aus dem Cover
 - Tastenkürzel (Liste in den Einstellungen)
 
@@ -112,7 +112,7 @@ Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: 
 
 Jeder Push auf `main` baut das Setup und veröffentlicht es als neues Release. Die Versionsnummer zählt dabei von selbst hoch: einen Patch-Schritt über dem neuesten Release (`scripts/next-version.mjs`). Für eine neue Minor- oder Major-Version trägt man sie in `src-tauri/tauri.conf.json` ein; ist sie höher als das neueste Release, gilt sie. Die Nummer wird nur für den Build gesetzt und nicht zurück ins Repository geschrieben.
 
-Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem anderen Branch als `main`) ergibt eine Vorabversion: die kommende stabile Nummer mit `-dev.N`, bei GitHub als Pre-release markiert. Die App bietet sie nur an, wenn in den Einstellungen unter *App → Updates* „Dev“ gewählt ist. Das stabile Release mit derselben Nummer ist neuer als alle seine Vorabversionen.
+Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem anderen Branch als `main`) ergibt eine Vorabversion: die kommende stabile Nummer mit `-dev.N`, bei GitHub als Pre-release markiert. Die App bietet sie nur an, wenn in den Einstellungen unter *Allgemein → Updates* „Dev“ gewählt ist. Das stabile Release mit derselben Nummer ist neuer als alle seine Vorabversionen.
 
 ## Aufbau
 
