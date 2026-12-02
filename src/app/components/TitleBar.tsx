@@ -4,15 +4,13 @@ import type { ReactNode } from 'react'
 import { engine } from '../../platform/engine'
 import { WinCloseIcon, WinMaximizeIcon, WinMinimizeIcon } from './icons'
 
-/** @param center sits in the middle of the window, whatever is to its left and right */
-export function TitleBar({ left, center, right }: { left?: ReactNode; center?: ReactNode; right?: ReactNode }) {
+export function TitleBar({ left, right }: { left?: ReactNode; right?: ReactNode }) {
   const { shell } = engine
   return (
     <header className="titlebar" data-tauri-drag-region>
       <div className="titlebar-group" data-tauri-drag-region>
         {left}
       </div>
-      {center && <div className="titlebar-center">{center}</div>}
       <div className="titlebar-group" data-tauri-drag-region>
         {right}
         {shell.native && (

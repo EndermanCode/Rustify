@@ -1,11 +1,12 @@
 // Settings, shown as a modal panel over the dimmed app.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { engine } from '../../platform/engine'
 import { notify, run, setSleep, usePlayerValue, type SleepTimer } from '../player'
 import { freshLogin } from '../session'
 import { Clock } from './Clock'
 import { applyGlass, setBackground, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
+import { Segmented } from './Segmented'
 import { Slider } from './Slider'
 import type { Update } from '../update'
 
@@ -21,29 +22,14 @@ function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange
   )
 }
 
-function Segmented<T extends string>({ label, hint, value, options, onChange }: { label: string; hint?: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
-  const group = useRef<HTMLDivElement>(null)
-  const [thumb, setThumb] = useState<CSSProperties | null>(null)
-  // One highlight that glides to the chosen option, rather than one switching off and another on.
-  useLayoutEffect(() => {
-    const el = group.current?.querySelector<HTMLElement>('[aria-checked="true"]')
-    setThumb(el ? { width: el.offsetWidth, transform: `translateX(${el.offsetLeft}px)` } : null)
-  }, [value, options])
-
+function Choice<T extends string>({ label, hint, value, options, onChange }: { label: string; hint?: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
   return (
     <div className="setting">
       <span className="setting-text">
         {label}
         {hint && <small>{hint}</small>}
       </span>
-      <div ref={group} className="segmented" role="radiogroup" aria-label={label}>
-        {thumb && <span className="segmented-thumb" style={thumb} aria-hidden="true" />}
-        {options.map(([key, text]) => (
-          <button key={key} type="button" role="radio" aria-checked={key === value} onClick={() => onChange(key)}>
-            {text}
-          </button>
-        ))}
-      </div>
+      <Segmented label={label} value={value} options={options} onChange={onChange} />
     </div>
   )
 }
@@ -229,7 +215,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
 
           <Group title="Bühne">
             <Switch label="Video-Clips auf der Leinwand" hint="Hat ein Titel einen Clip, läuft er statt des Covers." checked={settings.showClip} onChange={(showClip) => set({ showClip })} />
-            <Segmented
+            <Choice
               label="Lyrics-Größe"
               value={settings.lyricSize}
               options={[
@@ -242,7 +228,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
           </Group>
 
           <Group title="Breites Fenster">
-            <Segmented
+            <Choice
               label="Leiste rechts"
               hint="Nutzt den freien Platz neben Bibliothek und Suche, sobald das Fenster breit genug ist."
               value={settings.sidePanel}
@@ -263,7 +249,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
                 <div className="setting clock-preview">
                   <Clock preview />
                 </div>
-                <Segmented
+                <Choice
                   label="Stil"
                   value={settings.clockStyle}
                   options={[
@@ -274,7 +260,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
                   ]}
                   onChange={(clockStyle) => set({ clockStyle })}
                 />
-                <Segmented
+                <Choice
                   label="Größe"
                   value={settings.clockSize}
                   options={[
@@ -291,7 +277,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
           </Group>
 
           <Group title="Wiedergabe">
-            <Segmented label="Sleep-Timer" value={sleep.kind === 'off' ? 'off' : sleepKey} options={SLEEP_OPTIONS} onChange={chooseSleep} />
+            <Choice label="Sleep-Timer" value={sleep.kind === 'off' ? 'off' : sleepKey} options={SLEEP_OPTIONS} onChange={chooseSleep} />
           </Group>
 
           <Group title="App">
@@ -310,7 +296,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
               checked={autostart}
               onChange={chooseAutostart}
             />
-            <Segmented
+            <Choice
               label="Updates"
               hint="Dev bietet auch Vorabversionen an. Sie erscheinen früher und sind weniger erprobt."
               value={settings.updateChannel}

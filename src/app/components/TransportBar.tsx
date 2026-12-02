@@ -3,7 +3,7 @@
 import { useRef } from 'react'
 import { formatTime, nextRepeat } from '../../core/protocol'
 import { playerNow, run, setSleep, toggle, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
-import { ChevronUpIcon, ComputerIcon, DevicesIcon, MoonIcon, MuteIcon, NextIcon, NoteIcon, PauseIcon, PhoneIcon, PlayIcon, PrevIcon, RepeatIcon, ShuffleIcon, SpeakerIcon, VolumeIcon, VolumeLowIcon } from './icons'
+import { ComputerIcon, DevicesIcon, MoonIcon, MuteIcon, NextIcon, NoteIcon, PauseIcon, PhoneIcon, PlayIcon, PrevIcon, RepeatIcon, ShuffleIcon, SpeakerIcon, VolumeIcon, VolumeLowIcon } from './icons'
 import { LikeButton } from './LikeButton'
 import { smallArt } from './lists'
 import { useMenu } from './Menu'
@@ -161,25 +161,22 @@ export function TransportBar({ onExpand }: { onExpand(): void }) {
   if (!track) return null
 
   return (
-    <footer className="transport material-thick material-still">
-      <div className="transport-now">
-        <button type="button" className="transport-track" onClick={onExpand} title="Now Playing öffnen (Strg + L)">
-          <span className="thumb">{track.cover ? <img key={track.cover} src={smallArt(track.cover, track.thumb)!} alt="" decoding="async" draggable={false} /> : <NoteIcon size={16} />}</span>
-          <span className="row-text swap-in" key={track.uri}>
-            <span className="row-title">{track.name}</span>
-            <span className="row-sub">{track.artists}</span>
-          </span>
-        </button>
-        <LikeButton uri={track.uri} />
-      </div>
+    <footer className="transport material-thick">
+      <button type="button" className="transport-track" onClick={onExpand} title="Now Playing öffnen (Strg + L)">
+        <span className="thumb">{track.cover ? <img key={track.cover} src={smallArt(track.cover, track.thumb)!} alt="" decoding="async" draggable={false} /> : <NoteIcon size={16} />}</span>
+        <span className="row-text swap-in" key={track.uri}>
+          <span className="row-title">{track.name}</span>
+          <span className="row-sub">{track.artists}</span>
+        </span>
+      </button>
+      <LikeButton uri={track.uri} />
 
-      <div className="transport-center">
-        <Transport />
-        <div className="transport-progress">
-          <Elapsed />
-          <Scrubber />
-          <span className="time">{formatTime(track.durationMs)}</span>
-        </div>
+      <Transport />
+
+      <div className="transport-progress">
+        <Elapsed />
+        <Scrubber />
+        <span className="time">{formatTime(track.durationMs)}</span>
       </div>
 
       <div className="transport-side">
@@ -190,9 +187,6 @@ export function TransportBar({ onExpand }: { onExpand(): void }) {
         )}
         {volume !== null && <Volume value={volume} />}
         {hasDevices && <Devices />}
-        <button type="button" className="icon-btn transport-expand" aria-label="Now Playing ein- oder ausblenden" title="Now Playing (Strg + L)" onClick={onExpand}>
-          <ChevronUpIcon size={18} />
-        </button>
       </div>
     </footer>
   )

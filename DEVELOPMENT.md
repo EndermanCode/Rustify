@@ -60,7 +60,7 @@ Einstellungen, Bibliothek, die zuletzt geöffneten Listen, der zuletzt gespielte
 
 ### Glasflächen
 
-Die großen Flächen (Sidebar, Ansicht, Leiste rechts, Player unten) liegen nur über dem Hintergrund, und der ist das schon bis zur Unkenntlichkeit weichgezeichnete Cover. Sie zeichnen ihn deshalb nicht noch einmal weich (`.material-still` in `styles.css`): Das wäre das Teuerste, was das Fenster zeichnet, und nicht zu sehen. Nur über einem eigenen Hintergrundbild (`data-bg="image"` am Wurzelelement, gesetzt in `components/Background.tsx`) bekommen sie die Unschärfe. Menüs, Einstellungen und Meldungen liegen über Inhalt und behalten sie immer.
+Die großen Flächen (Sidebar, Ansicht, Leiste rechts) liegen nur über dem Hintergrund, und der ist das schon bis zur Unkenntlichkeit weichgezeichnete Cover. Sie zeichnen ihn deshalb nicht noch einmal weich (`.material-still` in `styles.css`): Das wäre das Teuerste, was das Fenster zeichnet, und nicht zu sehen. Nur über einem eigenen Hintergrundbild (`data-bg="image"` am Wurzelelement, gesetzt in `components/Background.tsx`) bekommen sie die Unschärfe. Der Player, Menüs, Einstellungen und Meldungen liegen über Inhalt und behalten sie immer.
 
 ### Laden von Listen
 
@@ -121,7 +121,7 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 | `src/core` | Reine Logik mit Tests: Speicher für Zustand (`store.ts`, `share.ts`), Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Farben aus dem Cover, Zählung beim Nachladen (`paging.ts`), Aufbewahren von Antworten (`keep.ts`) |
 | `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
 | `src/platform` | Verbindung der Oberfläche zur Engine und zum Speicher der Hülle, plus Beispiel-Engine für den Browser |
-| `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles. Aufteilung des Fensters: Titelleiste mit Suchfeld, links die Bibliothek mit Filter, daneben die Ansicht in einer eigenen Fläche, unten über die ganze Breite der Player (`App.tsx`, `components/TransportBar.tsx`); was Titelleiste, Sidebar und Ansichten teilen, steht in `browse.ts` |
+| `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles. Aufteilung des Fensters: links die Sidebar mit Suchfeld und Bibliothek samt Auswahl ihrer Teile, daneben die Ansicht in einer eigenen Fläche, darüber schwebend der runde Player, unter dem der Inhalt durchläuft (`App.tsx`, `components/TransportBar.tsx`); was Sidebar und Ansichten teilen, steht in `browse.ts` |
 | `src/app/stage` | Die Bühne von Now Playing: Leinwand aus groben LED-Pixeln (`LedWall.tsx`), Styles |
 | `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart, Speicher (`store.rs`), Vermittlung zwischen den Fenstern (`hub.rs`) |
 | `reference/spike` | Testskripte aus der Machbarkeitsprüfung |

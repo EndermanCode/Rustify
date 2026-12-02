@@ -8,22 +8,10 @@ import { NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
 import { inFilter, LIBRARY_FILTERS, setLibraryFilter, useLibraryFilter, useSearchText } from '../browse'
 import { cache } from '../cache'
 import { Art, Cards, Empty, Loading, TrackRows } from '../components/lists'
+import { Segmented } from '../components/Segmented'
 import { notify, play, playerNow, toggle, useContextMark, useEngineData, useIsPending, usePlayerValue } from '../player'
 
-/** A row of choices of which one is on, as for the parts of the library. */
-export function Chips<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange(value: T): void }) {
-  return (
-    <div className="chips" role="radiogroup" aria-label={label}>
-      {options.map(([key, text]) => (
-        <button key={key} type="button" className="chip" role="radio" aria-checked={key === value} onClick={() => onChange(key)}>
-          {text}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-/** What was found for the text in the search field, which is in the title bar. */
+/** What was found for the text in the search field, which is at the top of the sidebar. */
 export function SearchView() {
   const text = useSearchText()
   const [query, setQuery] = useState(text.trim())
@@ -39,7 +27,7 @@ export function SearchView() {
     <div className="view">
       {!query ? (
         <Empty icon={<SearchIcon size={30} />} title="Wonach möchtest du suchen?">
-          Songs, Künstler, Alben und Playlists – tippe oben einfach los.
+          Songs, Künstler, Alben und Playlists – tippe links oben einfach los.
         </Empty>
       ) : result.status !== 'ready' ? (
         <Loading result={result} shape="tracks" />
@@ -79,7 +67,7 @@ export function LibraryView() {
     <div className="view">
       <header className="view-bar">
         <h1 className="view-title">Bibliothek</h1>
-        <Chips label="Teil der Bibliothek" value={filter} options={LIBRARY_FILTERS} onChange={setLibraryFilter} />
+        <Segmented pill label="Teil der Bibliothek" value={filter} options={LIBRARY_FILTERS} onChange={setLibraryFilter} />
       </header>
       {result.status !== 'ready' ? (
         <Loading result={result} shape="cards" />
@@ -239,7 +227,6 @@ export function ListView({ uri }: { uri: string }) {
         </Empty>
       )}
       <TrackRows
-        head
         tracks={tracks}
         numbered={isAlbum}
         showAlbum={!isAlbum}

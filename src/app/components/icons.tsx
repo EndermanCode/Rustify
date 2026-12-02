@@ -71,13 +71,6 @@ export const GearIcon = icon(
 export const ChevronLeftIcon = icon(<path {...stroke} d="m14.500 5.500-6.500 6.500 6.500 6.500" />)
 export const ChevronRightIcon = icon(<path {...stroke} d="m9.500 5.500 6.500 6.500-6.500 6.500" />)
 export const ChevronDownIcon = icon(<path {...stroke} d="m5.500 9 6.500 6.500L18.500 9" />)
-export const ChevronUpIcon = icon(<path {...stroke} d="m5.500 15 6.500-6.500L18.500 15" />)
-export const ClockIcon = icon(
-  <>
-    <circle {...stroke} cx="12" cy="12" r="8.250" />
-    <path {...stroke} d="M12 7.500V12l3 2" />
-  </>
-)
 export const CloseIcon = icon(<path {...stroke} d="m6.500 6.500 11 11M17.500 6.500l-11 11" />)
 export const MoreIcon = icon(
   <>

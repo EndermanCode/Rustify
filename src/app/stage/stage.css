@@ -33,7 +33,7 @@
   top: calc(var(--titlebar) + 6px);
   left: 28px;
   right: 28px;
-  bottom: calc(var(--dock) + 2 * var(--gap) + 2px);
+  bottom: 104px;
   display: grid;
   /* Equal side columns keep the picture on the window's centre line. */
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);

@@ -102,43 +102,6 @@ img {
   backdrop-filter: var(--material-blur);
 }
 
-/* A row of choices of which one is on. */
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.chip {
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 99px;
-  background: var(--fill);
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-2);
-  white-space: nowrap;
-  transition:
-    background-color 0.2s,
-    color 0.2s,
-    transform 0.3s var(--ease-spring);
-}
-
-.chip:hover {
-  background: var(--fill-strong);
-  color: var(--text);
-}
-
-.chip:active {
-  transform: scale(0.95);
-  transition-duration: 0.2s, 0.2s, 0.08s;
-}
-
-.chip[aria-checked='true'] {
-  background: var(--tint);
-  color: #0b0b10;
-}
-
 /* Feedback belongs to the press itself: it starts on pointer-down and is instant. */
 .icon-btn {
   position: relative;
@@ -463,44 +426,6 @@ img {
   height: 100%;
 }
 
-/* In the middle of the window, whatever stands to either side. */
-.titlebar-center {
-  position: absolute;
-  left: 50%;
-  width: min(460px, 100vw - 420px);
-  transform: translateX(-50%);
-  animation: fade-in 0.3s ease backwards;
-}
-
-.window-controls {
-  display: flex;
-  align-self: stretch;
-  margin-left: 8px;
-}
-
-.window-controls button {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 100%;
-  color: var(--text-2);
-  transition: background-color 0.12s;
-}
-
-.window-controls button:hover {
-  background: var(--fill);
-  color: var(--text);
-}
-
-.window-controls .is-close:hover {
-  background: #c42b1c;
-  color: #fff;
-}
-
-.titlebar-group:not(:has(.window-controls)):last-child {
-  padding-right: 12px;
-}
-
 /* ---------- Shell: sidebar and content ---------- */
 
 .shell {
@@ -510,8 +435,7 @@ img {
   display: grid;
   grid-template-columns: var(--sidebar) minmax(0, 1fr);
   gap: var(--gap);
-  /* The panes end above the bar with the player; nothing runs under it. */
-  padding: var(--titlebar) var(--gap) calc(var(--dock) + 2 * var(--gap));
+  padding: var(--titlebar) var(--gap) var(--gap);
   /* Recedes while the Now Playing sheet rises over it. */
   opacity: calc(1 - var(--sheet, 0));
   transform: scale(calc(1 - 0.04 * var(--sheet, 0)));
@@ -527,18 +451,19 @@ img {
   border-radius: var(--radius-lg);
 }
 
-.sidebar .chips {
-  flex-wrap: nowrap;
-  gap: 5px;
-  padding: 0 2px 2px;
+.sidebar-nav {
+  display: grid;
+  gap: 2px;
 }
 
-/* All four have to fit side by side in the sidebar. */
-.sidebar .chip {
-  flex: 0 1 auto;
-  min-width: 0;
-  padding: 0 9px;
-  font-size: 0.75rem;
+/* The parts of the library, side by side across the sidebar. */
+.sidebar .segmented {
+  margin: 4px 0 0;
+}
+
+.sidebar .segmented button {
+  flex: 1 1 auto;
+  padding: 0 8px;
 }
 
 .nav-item,
@@ -556,12 +481,10 @@ img {
 }
 
 .nav-item {
-  flex: none;
-  min-height: 38px;
+  min-height: 36px;
   padding: 0 10px;
-  font: 700 1.0625rem/1 var(--font-display);
-  letter-spacing: -0.01em;
-  color: var(--text);
+  font-weight: 600;
+  font-size: 0.875rem;
 }
 
 .sidebar-row {
@@ -630,6 +553,8 @@ img {
   height: 100%;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  /* Content dissolves where it runs under the floating dock, instead of being cut by a line. */
+  mask-image: linear-gradient(180deg, #000 calc(100% - 132px), rgb(0 0 0 / 0.25) calc(100% - 60px), transparent calc(100% - 12px));
   animation: view-in 0.45s var(--ease) both;
   /* A step forward comes in from the right, a step back from the left: the way it would leave again. */
   --from: 22px;
@@ -651,7 +576,8 @@ img {
   gap: 28px;
   max-width: 1320px;
   margin: 0 auto;
-  padding: 26px 22px 36px 28px;
+  /* Room at the end, so that the last row can be scrolled clear of the dock. */
+  padding: 26px 22px 150px 28px;
 }
 
 /* The name of a view with what chooses among its contents beside it. */
@@ -957,44 +883,14 @@ img {
 
 /* ---------- Track rows ---------- */
 
-.track,
-.tracks-head {
+.track {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) 52px 30px;
   align-items: center;
   gap: 14px;
   padding: 6px 8px;
-}
-
-.track {
   border-radius: var(--radius-sm);
   transition: background-color 0.2s;
-}
-
-/* What the columns of the rows below are. */
-.tracks-head {
-  margin-bottom: 6px;
-  padding-block: 0 9px;
-  border-bottom: 1px solid var(--hairline);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--text-3);
-}
-
-.tracks-head > :first-child {
-  text-align: center;
-}
-
-.tracks-head .track-album {
-  font-size: inherit;
-  color: inherit;
-}
-
-.tracks-head .track-time {
-  display: grid;
-  justify-content: end;
-  color: inherit;
 }
 
 /* Only the rows a window shows at first arrive with a movement. A long list animating every one of its
@@ -1029,8 +925,7 @@ img {
   background: rgb(255 255 255 / 0.06);
 }
 
-.track-list.has-album .track,
-.track-list.has-album .tracks-head {
+.track-list.has-album .track {
   grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1fr) 52px 30px;
 }
 
@@ -1719,53 +1614,41 @@ button.queue-row:active {
 
 /* ---------- Dock ---------- */
 
-/* Along the bottom of the window, as wide as the panes above it together. Messages stack over the player. */
 .dock {
   position: fixed;
-  inset: auto var(--gap) var(--gap);
+  left: var(--gap);
+  bottom: var(--gap);
   z-index: 20;
+  width: calc(100vw - 2 * var(--gap));
   display: grid;
   justify-items: center;
   gap: 10px;
   pointer-events: none;
+  /* Centred under the content while browsing, under the whole window in Now Playing. */
+  transform: translateX(calc((var(--sidebar) + var(--gap) - var(--panel) - var(--panel-gap)) / 2 * (1 - var(--sheet, 0))));
 }
 
 .dock > * {
   pointer-events: auto;
 }
 
-/* Three parts: what is playing, the controls with the position under them, and the rest. The middle
-   one stays on the window's centre line because the outer two are equally wide. */
 .transport {
   position: relative;
-  justify-self: stretch;
-  height: var(--dock);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 620px) minmax(0, 1fr);
+  width: min(1080px, 100vw - var(--sidebar) - var(--panel) - var(--panel-gap) - 3 * var(--gap) - 24px);
+  height: 68px;
+  display: flex;
   align-items: center;
-  gap: 20px;
-  padding: 0 14px 0 12px;
-  border-radius: var(--radius-lg);
+  gap: 16px;
+  padding: 0 16px 0 10px;
+  border-radius: 34px;
   border-color: transparent;
   animation: rise-in 0.6s var(--ease) backwards;
 }
 
-.transport-now {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.transport-center {
-  display: grid;
-  justify-items: center;
-  gap: 1px;
-  min-width: 0;
-}
-
-.transport-center .transport-progress {
-  width: 100%;
+/* With Now Playing risen, all that is behind the dock is the dark floor of the stage. Blurring that
+   would cost a pass over it with every picture the screen above shows, and change nothing. */
+.sheet[data-state='open'] ~ .dock .transport {
+  backdrop-filter: none;
 }
 
 /* The rim of the dock: bright where light falls on it from above, fading round the sides. */
@@ -1788,23 +1671,22 @@ button.queue-row:active {
 }
 
 .transport-track {
-  flex: 0 1 auto;
+  flex: 0 1 230px;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 5px 14px 5px 5px;
-  border-radius: 14px;
-  text-align: left;
+  gap: 10px;
+  padding: 4px 12px 4px 4px;
+  border-radius: 26px;
   transition:
     background-color 0.2s,
     transform 0.3s var(--ease-spring);
 }
 
 .transport-track .thumb {
-  width: 54px;
-  height: 54px;
-  border-radius: 10px;
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
   box-shadow:
     0 4px 12px rgb(0 0 0 / 0.35),
     0 0 0 1px rgb(255 255 255 / 0.12);
@@ -1827,19 +1709,14 @@ button.queue-row:active {
   flex: none;
 }
 
+/* The transport keys sit together in a shallow well of their own. */
 .transport .transport-buttons {
-  gap: 6px;
-}
-
-.transport-side {
-  justify-content: flex-end;
-}
-
-/* In the bar the play button is a little smaller than where it stands alone. */
-.transport .play-btn,
-.transport .play-btn:hover:not(:disabled) {
-  width: 40px;
-  height: 40px;
+  padding: 4px 6px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    inset 0 0 0 1px rgb(255 255 255 / 0.04);
 }
 
 .play-btn,
@@ -2422,6 +2299,13 @@ button.queue-row:active {
   color: var(--text);
 }
 
+/* Where it stands by itself it is rounded all the way, like the other controls that do. */
+.segmented.is-pill,
+.segmented.is-pill button,
+.segmented.is-pill .segmented-thumb {
+  border-radius: 99px;
+}
+
 /* One highlight for the whole control; it glides to whichever option is chosen. */
 .segmented-thumb {
   position: absolute;
@@ -2604,21 +2488,27 @@ button.queue-row:active {
     display: none;
   }
 
-  .transport {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr);
-    gap: 12px;
+  /* All four parts of the library still have to fit side by side. */
+  .sidebar .segmented button {
+    padding: 0 5px;
+    font-size: 0.75rem;
+  }
+
+  /* The position bar needs the room more than the title, which the view above shows anyway. */
+  .transport-track {
+    flex: none;
+    padding-right: 4px;
+  }
+
+  .transport-track .row-text {
+    display: none;
   }
 
   .volume .slider {
     width: 64px;
   }
 
-  .transport-expand {
-    display: none;
-  }
-
-  .track-list.has-album .track,
-  .track-list.has-album .tracks-head {
+  .track-list.has-album .track {
     grid-template-columns: 40px minmax(0, 1fr) 52px 30px;
   }
 
