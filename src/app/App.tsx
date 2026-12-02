@@ -1,19 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { engine } from '../platform/engine'
 import { rememberedLibrary } from './cache'
 import { Background } from './components/Background'
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon, LibraryIcon, MiniPlayerIcon, NoteIcon, SearchIcon, WarningIcon } from './components/icons'
 import { Thumb } from './components/lists'
 import { MenuProvider } from './components/Menu'
+import { aheadOnHover } from './data'
 import { Settings } from './components/Settings'
 import { TitleBar } from './components/TitleBar'
 import { TransportBar } from './components/TransportBar'
+import { REDUCED_MOTION } from './motion'
 import { NavContext, routeForUri, sameRoute, type Nav, type Route } from './nav'
 import { PlayerProvider, useEngineData, usePlayer, usePosition } from './player'
 import { usePresence } from './presence'
 import { freshLogin } from './session'
 import { getSettings, useSettings } from './settings'
-import { accentOf, applyAccent } from './theme/accent'
+import { cue, setPalette, setScene } from './stage/show'
+import { newSong, setListening } from './stage/signal'
+import { applyAccent, paletteOf } from './theme/accent'
+import { useUpdate } from './update'
 import { ArtistView, LibraryView, ListView, SearchView } from './views/Browse'
 import { MiniPlayer } from './views/MiniPlayer'
 import { NowPlaying } from './views/NowPlaying'
@@ -82,7 +87,7 @@ function Sidebar({ nav, onNowPlaying, hasTrack }: { nav: Nav; onNowPlaying(): vo
         {library.status === 'ready' &&
           library.data.map((item) => (
             <li key={item.uri}>
-              <button type="button" className={`sidebar-row${'uri' in route && route.uri === item.uri ? ' is-current' : ''}`} onClick={() => nav.open(item.uri)}>
+              <button type="button" className={`sidebar-row${'uri' in route && route.uri === item.uri ? ' is-current' : ''}`} onClick={() => nav.open(item.uri)} {...aheadOnHover(item.uri)}>
                 <Thumb src={item.image} round={item.kind === 'artist'} size={36} />
                 <span className="row-text">
                   <span className="row-title">{item.name}</span>
@@ -91,7 +96,16 @@ function Sidebar({ nav, onNowPlaying, hasTrack }: { nav: Nav; onNowPlaying(): vo
               </button>
             </li>
           ))}
-        {library.status === 'error' && <li className="sidebar-note">Die Sammlung konnte nicht geladen werden.</li>}
+        {library.status === 'error' && (
+          <li className="sidebar-note">
+            Die Sammlung konnte nicht geladen werden.
+            {library.retry && (
+              <button type="button" className="pill-btn" onClick={library.retry}>
+                Nochmal versuchen
+              </button>
+            )}
+          </li>
+        )}
       </ul>
     </nav>
   )
@@ -124,53 +138,6 @@ const routeKey = (route: Route): string => route.view + ('uri' in route ? route.
 
 /** Switches for looking at a particular state in the browser preview, e.g. `?browse`. */
 const PREVIEW = new URLSearchParams(location.search)
-
-/** Someone who asked for less motion keeps the still cover. */
-const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)')
-
-const UPDATE_FIRST_CHECK_MS = 8000
-const UPDATE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000
-
-/** Looks for a newer version of the app shortly after the start and then a few times a day. */
-function useUpdate(): { version: string | null; installing: boolean; install(): void; later(): void } {
-  const { notify } = usePlayer()
-  const [version, setVersion] = useState<string | null>(null)
-  const [installing, setInstalling] = useState(false)
-  // "Later" holds until the app is started the next time.
-  const [dismissed, setDismissed] = useState(false)
-  const dev = useSettings().updateChannel === 'dev'
-  const started = useRef(false)
-
-  useEffect(() => {
-    let stale = false
-    // Not being able to look is nothing the user needs to hear about.
-    const check = (): void => void engine.shell.checkUpdate(dev).then((found) => !stale && setVersion(found), () => {})
-    // The start has more urgent things to do; a change of the channel is answered at once.
-    const first = setTimeout(check, started.current ? 0 : UPDATE_FIRST_CHECK_MS)
-    started.current = true
-    const again = setInterval(check, UPDATE_CHECK_EVERY_MS)
-    return () => {
-      stale = true
-      clearTimeout(first)
-      clearInterval(again)
-    }
-  }, [dev])
-
-  return {
-    version: dismissed ? null : version,
-    installing,
-    install() {
-      if (!version || installing) return
-      setInstalling(true)
-      // On success the app quits, so only a failure ever comes back.
-      engine.shell.installUpdate(version).catch(() => {
-        setInstalling(false)
-        notify('Das Update konnte nicht installiert werden. Versuche es später noch einmal.')
-      })
-    },
-    later: () => setDismissed(true)
-  }
-}
 
 function Shell() {
   const { status, state, run, toggle, toast } = usePlayer()
@@ -229,25 +196,47 @@ function Shell() {
     else delete document.documentElement.dataset.panel
   }, [sidePanel])
 
-  // The track's looping video clip, where it has one. A clip that will not play is given up on.
+  // The track's looping video clip, where it has one. Someone who asked for less motion keeps the still
+  // cover, and a clip that will not play is given up on.
   const wantsClip = settings.showClip && loggedIn && !mini && !REDUCED_MOTION.matches
-  const clipAnswer = useEngineData(wantsClip && track && !state?.djSpeaking ? `clip:${track.uri}` : null, (api) => api.clip(track!.uri))
+  // A track without a clip answers with a failure as often as not; that is not worth asking again.
+  const clipAnswer = useEngineData(wantsClip && track && !state?.djSpeaking ? `clip:${track.uri}` : null, (api) => api.clip(track!.uri), false)
   const [brokenClip, setBrokenClip] = useState<string | null>(null)
   const clipUrl = wantsClip && track && !state?.djSpeaking && clipAnswer.status === 'ready' ? clipAnswer.data : null
   const clip = clipUrl !== brokenClip ? clipUrl : null
 
+  // The cover's colours: the main one tints the interface, if wanted; all of them light the stage.
   const cover = track?.cover ?? null
   useEffect(() => {
     let stale = false
-    if (!cover || !settings.accentFromCover) {
+    if (!cover) {
       applyAccent(null)
+      setPalette([])
       return
     }
-    void accentOf(cover).then((rgb) => !stale && applyAccent(rgb))
+    void paletteOf(cover).then((palette) => {
+      if (stale) return
+      applyAccent(settings.accentFromCover ? (palette?.[0] ?? null) : null)
+      setPalette(palette ?? [])
+    })
     return () => {
       stale = true
     }
   }, [cover, settings.accentFromCover])
+
+  // What the lights go by. Someone who asked for less motion gets them standing still.
+  const show = settings.lightShow !== 'off' && REDUCED_MOTION.matches ? 'still' : settings.lightShow
+  const playing = state?.isPlaying ?? false
+  const speaking = state?.djSpeaking ?? false
+  useEffect(() => setScene({ playing, speaking, show }), [playing, speaking, show])
+  // Only music playing on this computer can be heard; what a phone plays cannot.
+  const audible = playing && (state?.activeHere ?? false) && show !== 'off' && show !== 'still'
+  useEffect(() => setListening(audible), [audible])
+  const trackUri = track?.uri
+  useEffect(() => {
+    cue()
+    newSong()
+  }, [trackUri])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -298,8 +287,7 @@ function Shell() {
     }
   })
 
-  // Behind the browsing views the backdrop stays still; the clip runs only behind Now Playing.
-  const background = <Background cover={cover} image={settings.background} clip={sheetOpen && settings.clipBackdrop ? clip : null} playing={state?.isPlaying} />
+  const background = <Background cover={cover} image={settings.background} />
 
   if (mini) {
     return (
@@ -388,10 +376,10 @@ function Shell() {
             </button>
           </div>
         )}
-        {update.version && (
+        {update.offered && (
           <div className="alert is-update material-thick" role="status">
             <div>
-              <strong>Rustify {update.version} ist da</strong>
+              <strong>Rustify {update.offered} ist da</strong>
               <p>{update.installing ? 'Das Update wird geladen. Die App startet gleich neu …' : 'Jetzt aktualisieren? Die App installiert das Update selbst und startet danach neu.'}</p>
             </div>
             {update.installing ? (
@@ -411,7 +399,7 @@ function Shell() {
         {state && track && <TransportBar state={state} position={position} onExpand={() => setNowPlaying((v) => !v)} />}
       </div>
 
-      {settingsPanel.value && <Settings closing={settingsPanel.closing} onClose={() => setSettingsOpen(false)} />}
+      {settingsPanel.value && <Settings closing={settingsPanel.closing} update={update} onClose={() => setSettingsOpen(false)} />}
     </NavContext.Provider>
   )
 }

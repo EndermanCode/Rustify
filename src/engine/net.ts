@@ -33,7 +33,7 @@ export const session = {
   actionHandlers: {} as Record<string, MediaSessionActionHandler | null>
 }
 
-type Waiter = { op: string; resolve(data: Json): void }
+type Waiter = { op: string; matches?(variables: Json): boolean; resolve(data: Json): void }
 const waiters = new Set<Waiter>()
 const listeners = { cluster: () => {}, status: () => {}, licence: () => {}, media: () => {} }
 
@@ -41,11 +41,16 @@ export function onChange(kind: keyof typeof listeners, fn: () => void): void {
   listeners[kind] = fn
 }
 
-/** Resolves with the `data` of the next answer the page itself receives for this GraphQL operation. */
-export function nextAnswer(op: string, timeoutMs: number): Promise<Json> {
+/**
+ * Resolves with the `data` of the next answer the page itself receives for this GraphQL operation.
+ * `matches` is shown the variables of the page's request and says whether that is the one waited for;
+ * the page asks for things of its own accord too.
+ */
+export function nextAnswer(op: string, timeoutMs: number, matches?: (variables: Json) => boolean): Promise<Json> {
   return new Promise((resolve, reject) => {
     const waiter: Waiter = {
       op,
+      matches,
       resolve(data) {
         clearTimeout(timer)
         waiters.delete(waiter)
@@ -112,11 +117,12 @@ function observe(url: URL, headers: Record<string, string>, body: string | null,
     const op: string | undefined = parsed?.operationName
     if (!op) return
     session.templates[op] = { url: url.toString(), body: parsed }
+    storeTemplates()
     // Only a logged-in page asks for the user's library and account.
     if (op === 'libraryV3' || op === 'accountAttributes') setLoggedIn(true)
     answer.then(async (res) => {
       if (!res.ok) return
-      const waiting = [...waiters].filter((w) => w.op === op)
+      const waiting = [...waiters].filter((w) => w.op === op && (!w.matches || w.matches(parsed.variables ?? {})))
       if (waiting.length === 0) return
       const json = await res.clone().json()
       for (const w of waiting) w.resolve(json?.data)
@@ -173,7 +179,53 @@ function observe(url: URL, headers: Record<string, string>, body: string | null,
   }
 }
 
+const TEMPLATES_KEY = 'rustify.templates'
+const TEMPLATE_HOST = 'api-partner.spotify.com'
+let storing: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * How the page asks for things is kept from one start of the app to the next, so that the first list
+ * opened after a start does not have to wait for the page to show how it is done. Only the shape of
+ * the requests is kept, nothing that logs anyone in. Should Spotify have changed a request in the
+ * meantime, the kept one fails, and the page is asked to show it again as before.
+ */
+function restoreTemplates(): void {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(TEMPLATES_KEY) ?? '{}')
+    if (!stored || typeof stored !== 'object') return
+    for (const [op, template] of Object.entries(stored as Record<string, Partial<GqlTemplate>>)) {
+      if (typeof template?.url !== 'string' || !template.body || typeof template.body !== 'object') continue
+      if (new URL(template.url).hostname !== TEMPLATE_HOST) continue
+      session.templates[op] ??= { url: template.url, body: template.body }
+    }
+  } catch {
+    // Without them the page shows how each request goes, as it always did.
+  }
+}
+
+function storeTemplates(): void {
+  clearTimeout(storing)
+  storing = setTimeout(() => {
+    try {
+      localStorage.setItem(TEMPLATES_KEY, JSON.stringify(session.templates))
+    } catch {
+      /* not being able to keep them only costs time at the next start */
+    }
+  }, 2000)
+}
+
+/** Forgets what was kept across starts; for when the user logs out. */
+export function forgetStored(keys: string[]): void {
+  clearTimeout(storing)
+  try {
+    for (const key of [TEMPLATES_KEY, ...keys]) localStorage.removeItem(key)
+  } catch {
+    /* nothing kept, nothing to forget */
+  }
+}
+
 export function installHooks(): void {
+  restoreTemplates()
   const original = window.fetch
   window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const answer = original.apply(this as typeof globalThis, [input, init])

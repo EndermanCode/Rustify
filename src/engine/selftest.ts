@@ -49,6 +49,18 @@ export async function selftest(log: Log, ready: () => boolean): Promise<void> {
   await step('play ab titel 8', () => api.play({ contextUri: album.contextUri, trackUri: uris[7], trackUid: album.tracks[7].uid, index: 7 }), 14_000)
   await step('next', () => api.next(), 10_000)
   await step('play album ganz', () => api.play({ contextUri: album.contextUri }), 12_000)
+  // A jump within the queue, first to an entry of the album, then to a track queued by hand.
+  const entry = (at: number): { uri: string; uid?: string; provider?: string } | undefined => ps()?.next_tracks?.[at]
+  await step('sprung zum 3. der warteschlange', () => {
+    const to = entry(2)
+    return to ? api.skipTo({ uri: to.uri, uid: to.uid || undefined, provider: to.provider }) : 'warteschlange zu kurz'
+  }, 10_000)
+  await step('eingereiht und hingesprungen', async () => {
+    await api.queueAdd(uris[0])
+    await sleep(1500)
+    const to = (ps()?.next_tracks ?? []).find((t: { uri: string; provider: string }) => t.uri === uris[0] && t.provider === 'queue')
+    return to ? api.skipTo({ uri: to.uri, uid: to.uid || undefined, provider: to.provider }) : 'eintrag nicht gefunden'
+  }, 10_000)
   await step('pause am ende', () => (songElement()?.paused === false ? api.toggle() : 'schon pausiert'), 1500)
   clearInterval(sampler)
   log('selftest done')
