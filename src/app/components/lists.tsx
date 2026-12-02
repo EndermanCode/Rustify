@@ -9,7 +9,6 @@ import { lookUpLiked, setLiked } from '../likes'
 import { cache } from '../cache'
 import { aheadOnHover } from '../data'
 import { notify, play, playerNow, run, toggle, useContextMark, useIsPending, usePlayMark } from '../player'
-import { useStageSignal } from '../stage/signal'
 import { MoreIcon, NoteIcon, PauseIcon, PlayIcon } from './icons'
 import { useMenu, type MenuItem } from './Menu'
 
@@ -48,42 +47,15 @@ const STAGGER = 14
 const ARRIVING = 30
 const stagger = (i: number): CSSProperties | undefined => (i < STAGGER ? ({ '--i': i } as CSSProperties) : undefined)
 
-/**
- * Three bars that move while the track plays: with the bass, the mids and the highs of the music where
- * it can be heard, and by themselves where it cannot.
- */
+/** Three bars that move while the track plays. */
 export function Equalizer({ paused }: { paused?: boolean }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  useStageSignal((signal) => {
-    const el = ref.current
-    if (!el) return
-    if (signal.live !== 'live' in el.dataset) {
-      if (signal.live) el.dataset.live = ''
-      else still(el)
-    }
-    if (!signal.live) return
-    const bars = el.children as HTMLCollectionOf<HTMLElement>
-    bars[0].style.transform = `scaleY(${0.2 + 0.8 * signal.bass})`
-    bars[1].style.transform = `scaleY(${0.2 + 0.8 * signal.mid})`
-    bars[2].style.transform = `scaleY(${0.2 + 0.8 * signal.high})`
-  }, !paused, 'heard')
-  useEffect(() => {
-    if (paused && ref.current) still(ref.current)
-  }, [paused])
-
   return (
-    <span ref={ref} className={`equalizer${paused ? ' is-paused' : ''}`} aria-hidden="true">
+    <span className={`equalizer${paused ? ' is-paused' : ''}`} aria-hidden="true">
       <i />
       <i />
       <i />
     </span>
   )
-}
-
-/** Hands the bars back to their own animation. */
-function still(el: HTMLElement): void {
-  delete el.dataset.live
-  for (const bar of el.children as HTMLCollectionOf<HTMLElement>) bar.style.transform = ''
 }
 
 /** What can be done with a track, for the context menu. The same function every time, so handing it on costs nothing. */

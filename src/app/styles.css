@@ -1031,11 +1031,6 @@ img {
   transform: scaleY(0.3);
 }
 
-/* Where the music can be heard, the bars follow it instead. */
-.equalizer[data-live] i {
-  animation: none;
-}
-
 @keyframes equalize {
   from {
     transform: scaleY(0.25);
@@ -1707,20 +1702,6 @@ button.queue-row:active {
     0 2px 6px rgb(0 0 0 / 0.3);
 }
 
-/* A ring round the button that lights up on the beat. */
-.play-halo {
-  position: absolute;
-  inset: -5px;
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 2px rgb(var(--accent) / 0.6),
-    0 0 20px rgb(var(--accent) / 0.65);
-  opacity: 0;
-  pointer-events: none;
-  /* Changed every frame; on a layer of its own that costs the dock around it nothing. */
-  will-change: opacity, transform;
-}
-
 .play-btn:hover:not(:disabled, :active) {
   filter: brightness(1.1);
   transform: scale(1.06);
@@ -2181,12 +2162,6 @@ button.queue-row:active {
 .setting-text small {
   font-size: 0.78rem;
   color: var(--text-2);
-}
-
-.setting .equalizer {
-  flex: none;
-  margin-right: 6px;
-  color: var(--tint);
 }
 
 .setting-slider {

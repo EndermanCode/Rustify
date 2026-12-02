@@ -14,11 +14,10 @@ import { useMenu } from '../components/Menu'
 import { aheadOnHover } from '../data'
 import { REDUCED_MOTION, SpringValue } from '../motion'
 import { routeForUri, useNav } from '../nav'
-import { notify, play, run, skipTo, useEngineData, useIsPending, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
+import { play, run, skipTo, useEngineData, useIsPending, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
 import { useCrossfade } from '../presence'
-import { updateSettings, useSettings } from '../settings'
+import { useSettings } from '../settings'
 import { LedBackdrop, LedPicture, Truss } from '../stage/LedWall'
-import { StageLights } from '../stage/StageLights'
 
 // Lines light up slightly early so the eye arrives before the voice.
 const LEAD_MS = 180
@@ -144,25 +143,6 @@ interface StageProps {
   onClipFail(): void
 }
 
-/** Turns the light show on and off without leaving Now Playing. The choice is kept like any other setting. */
-function ShowSwitch() {
-  const { lightShow } = useSettings()
-  return (
-    <button
-      type="button"
-      className="show-switch"
-      role="switch"
-      aria-checked={lightShow !== 'off'}
-      onClick={() => {
-        if (!updateSettings({ lightShow: lightShow === 'off' ? 'full' : 'off' })) notify('Das konnte nicht gespeichert werden.')
-      }}
-    >
-      Lichtshow
-      <span className="switch" aria-hidden="true" />
-    </button>
-  )
-}
-
 /** The queue beside the screen: what is on, and what comes after it. */
 function Setlist({ track }: { track: Track }) {
   const next = usePlayerValue((data) => data.upNext)
@@ -242,8 +222,6 @@ function Stage({ clip, onClipFail }: StageProps) {
         {settings.showClock && <Clock />}
         <LyricsView lyrics={djSpeaking ? null : lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} none={djSpeaking ? 'DJ Ben spricht gerade.' : undefined} />
       </div>
-      {settings.lightShow !== 'off' && <StageLights />}
-      <ShowSwitch />
     </div>
   )
 }

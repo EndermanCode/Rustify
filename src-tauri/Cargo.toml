@@ -8,14 +8,6 @@ edition = "2021"
 [lib]
 name = "rustify_lib"
 
-# The crate in loopback/ shares this one's lock file and build output.
-[workspace]
-members = ["loopback"]
-
-# Its tests run seconds of sound through the filters, sample by sample; unoptimised that takes minutes.
-[profile.dev.package.rustify-loopback]
-opt-level = 3
-
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -29,8 +21,6 @@ serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["sync", "time"] }
 # Asks GitHub for new releases and downloads the setup.
 ureq = { version = "2", features = ["json", "native-certs"] }
-# Listens to what the computer plays, for the light show.
-rustify-loopback = { path = "loopback" }
 
 # The entry that makes Windows start the app at login.
 [target.'cfg(windows)'.dependencies]

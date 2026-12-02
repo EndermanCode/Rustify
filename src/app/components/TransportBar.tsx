@@ -1,9 +1,8 @@
 // The dock at the bottom of every view: current track, transport, position, volume and devices.
 
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { formatTime, nextRepeat } from '../../core/protocol'
 import { playerNow, run, setSleep, toggle, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
-import { useStageSignal } from '../stage/signal'
 import { ComputerIcon, DevicesIcon, MoonIcon, MuteIcon, NextIcon, NoteIcon, PauseIcon, PhoneIcon, PlayIcon, PrevIcon, RepeatIcon, ShuffleIcon, SpeakerIcon, VolumeIcon, VolumeLowIcon } from './icons'
 import { LikeButton } from './LikeButton'
 import { smallArt } from './lists'
@@ -16,25 +15,6 @@ export function Transport({ large }: { large?: boolean }) {
   const isPlaying = usePlayback((state) => state?.isPlaying ?? false)
   const shuffle = usePlayback((state) => state?.shuffle ?? false)
   const repeat = usePlayback((state) => state?.repeat ?? 'off')
-  // A ring round the play button lights up on the beat.
-  const halo = useRef<HTMLSpanElement>(null)
-  const shown = useRef(0)
-  useStageSignal(
-    (signal) => {
-      const beat = signal.live ? signal.beat : 0
-      if (!halo.current || Math.abs(beat - shown.current) < 0.01) return
-      shown.current = beat
-      halo.current.style.opacity = String(beat * 0.9)
-      halo.current.style.transform = `scale(${1 + 0.16 * beat})`
-    },
-    isPlaying,
-    'heard'
-  )
-  useEffect(() => {
-    if (isPlaying || !halo.current) return
-    shown.current = 0
-    halo.current.style.opacity = '0'
-  }, [isPlaying])
 
   return (
     <div className="transport-buttons">
@@ -48,7 +28,6 @@ export function Transport({ large }: { large?: boolean }) {
       </button>
       <button type="button" className="icon-btn play-btn" aria-label={isPlaying ? 'Pause' : 'Wiedergabe'} onClick={toggle}>
         {/* Both glyphs are there; one melts into the other instead of being swapped. */}
-        <span ref={halo} className="play-halo" />
         <span className="morph" data-on={isPlaying}>
           <PauseIcon size={22} />
           <PlayIcon size={22} />

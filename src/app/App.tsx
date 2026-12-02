@@ -16,8 +16,6 @@ import { PlayerProvider, playerNow, positionNow, run, toggle, useEngineData, use
 import { usePresence } from './presence'
 import { freshLogin } from './session'
 import { getSettings, useSettings } from './settings'
-import { cue, setPalette, setScene } from './stage/show'
-import { newSong, setListening } from './stage/signal'
 import { applyAccent, paletteOf } from './theme/accent'
 import { useUpdate } from './update'
 import { ArtistView, LibraryView, ListView, SearchView } from './views/Browse'
@@ -165,9 +163,7 @@ function Shell() {
   const knownLoggedIn = usePlayerValue((data) => data.status.loggedIn)
   const blocked = usePlayerValue((data) => data.status.blocked)
   const track = useTrack()
-  const playing = usePlayback((state) => state?.isPlaying ?? false)
   const speaking = usePlayback((state) => state?.djSpeaking ?? false)
-  const activeHere = usePlayback((state) => state?.activeHere ?? false)
   const update = useUpdate()
   const settings = useSettings()
   const history = useHistory(PREVIEW.get('open'))
@@ -233,7 +229,7 @@ function Shell() {
   const clip = clipUrl !== brokenClip ? clipUrl : null
   const failClip = useCallback(() => setBrokenClip(clipUrl), [clipUrl])
 
-  // The cover's colours: the main one tints the interface, if wanted; all of them light the stage.
+  // The cover's main colour tints the interface, if wanted.
   const cover = track?.cover ?? null
   // Read off the small version where there is one: the colours are the same, and it is a fraction of the download.
   const swatch = track?.thumb ?? cover
@@ -241,13 +237,11 @@ function Shell() {
     let stale = false
     if (!swatch) {
       applyAccent(null)
-      setPalette([])
       return
     }
     void paletteOf(swatch).then((palette) => {
       if (stale) return
       applyAccent(settings.accentFromCover ? (palette?.[0] ?? null) : null)
-      setPalette(palette ?? [])
     })
     return () => {
       stale = true
@@ -260,18 +254,6 @@ function Shell() {
   useEffect(() => {
     if (nextCover) new Image().src = nextCover
   }, [nextCover])
-
-  // What the lights go by. Someone who asked for less motion gets them standing still.
-  const show = settings.lightShow !== 'off' && REDUCED_MOTION.matches ? 'still' : settings.lightShow
-  useEffect(() => setScene({ playing, speaking, show }), [playing, speaking, show])
-  // Only music playing on this computer can be heard; what a phone plays cannot.
-  const audible = playing && activeHere && show !== 'off' && show !== 'still'
-  useEffect(() => setListening(audible), [audible])
-  const trackUri = track?.uri
-  useEffect(() => {
-    cue()
-    newSong()
-  }, [trackUri])
 
   // The handler sees what is current through this, so it is put on the window once and stays there.
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {})

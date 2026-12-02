@@ -1,7 +1,6 @@
 //! Shell of the app: our own UI window plus a hidden window running Spotify's web player ("engine").
 //! The engine does login, DRM and audio; a script injected into it talks to the UI through events.
 
-mod audio;
 mod autostart;
 mod hub;
 mod store;
@@ -124,7 +123,7 @@ async fn mini_player(window: WebviewWindow, shell: State<'_, Shell>, on: bool) -
     Ok(())
 }
 
-/// Only the app's own window may ask for updates or listen to the sound, not the page running in the engine window.
+/// Only the app's own window may ask for updates or for what the app keeps, not the page running in the engine window.
 fn own_window(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "main" { Ok(()) } else { Err("not allowed".into()) }
 }
@@ -310,10 +309,7 @@ pub fn run() {
             store_save,
             store_forget_account,
             background_get,
-            background_set,
-            audio::audio_start,
-            audio::audio_stop,
-            audio::audio_new_song
+            background_set
         ])
         .setup(move |app| {
             // Diagnostics from the engine script (errors, self-test results). Never contains tokens.
@@ -321,7 +317,6 @@ pub fn run() {
             std::fs::create_dir_all(&log_dir)?;
             let log_path = log_dir.join("engine.log");
             let _ = std::fs::remove_file(&log_path);
-            app.manage(audio::Audio::new(log_path.clone()));
             app.manage(store::Store::new(app.path().app_data_dir()?));
             {
                 let log_path = log_path.clone();

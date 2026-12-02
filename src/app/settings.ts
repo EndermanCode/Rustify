@@ -1,7 +1,6 @@
 // The user's preferences. They are kept by the shell, so that resetting the Spotify session leaves them alone.
 
 import { useSyncExternalStore } from 'react'
-import type { Show } from '../core/rig'
 import { keptAs, keptBackground, save, saveBackground } from '../platform/kept'
 
 export interface Settings {
@@ -19,8 +18,6 @@ export interface Settings {
   sidePanel: 'off' | 'queue' | 'lyrics' | 'cover'
   /** Show a track's looping video clip on the screen in Now Playing, in place of the cover. */
   showClip: boolean
-  /** How much the lights in Now Playing do: nothing, follow the music with restraint, or everything. Off until chosen. */
-  lightShow: Exclude<Show, 'still'>
   /** How clear the glass surfaces are: 0 is the frosted default, 1 is nearly clear glass. */
   glass: number
   /** Closing the window keeps the music playing; the tray icon brings the window back. */
@@ -29,7 +26,7 @@ export interface Settings {
   updateChannel: 'stable' | 'dev'
 }
 
-const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, lightShow: 'off', glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
+const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
 
 function load(): Settings {
   const kept = keptAs('settings')

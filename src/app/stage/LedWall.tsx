@@ -5,8 +5,6 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { NoteIcon } from '../components/icons'
 import { useCrossfade } from '../presence'
 import { everyVisible } from '../visible'
-import { LAMPS } from './lights'
-import { watchShow } from './show'
 
 /** Edge of one LED of the wall, in CSS pixels. */
 const CELL_PX = 9
@@ -24,10 +22,12 @@ interface BackdropProps {
   moving: boolean
 }
 
+/** How many lamps hang from the truss. */
+const LAMPS = 10
+
 /** Fills the wall it is placed in: the pixels, the grid of LEDs over them, and the brightness of it all. */
 export function LedBackdrop({ cover, video, moving }: BackdropProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const dimRef = useRef<HTMLDivElement>(null)
   const image = useRef<HTMLImageElement | null>(null)
 
   useEffect(() => {
@@ -88,21 +88,11 @@ export function LedBackdrop({ cover, video, moving }: BackdropProps) {
     return everyVisible(moving ? MOVING_MS : STILL_MS, paint)
   }, [moving, video])
 
-  useEffect(() => {
-    let shown = -1
-    return watchShow((frame) => {
-      // Written only when it changed enough to be seen.
-      if (Math.abs(frame.wall - shown) < 0.004 || !dimRef.current) return
-      shown = frame.wall
-      dimRef.current.style.opacity = String(1 - frame.wall)
-    })
-  }, [])
-
   return (
     <>
       <canvas ref={canvasRef} className="led-fill" aria-hidden="true" />
       <div className="led-grid" aria-hidden="true" />
-      <div ref={dimRef} className="led-dim" aria-hidden="true" />
+      <div className="led-dim" aria-hidden="true" />
     </>
   )
 }

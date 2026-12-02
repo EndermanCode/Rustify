@@ -2,15 +2,12 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { engine } from '../../platform/engine'
-import { REDUCED_MOTION } from '../motion'
-import { notify, run, setSleep, usePlayback, usePlayerValue, type SleepTimer } from '../player'
+import { notify, run, setSleep, usePlayerValue, type SleepTimer } from '../player'
 import { freshLogin } from '../session'
 import { Clock } from './Clock'
-import { Equalizer } from './lists'
 import { applyGlass, setBackground, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
 import { Slider } from './Slider'
 import type { Update } from '../update'
-import { currentSignal, useStageSignal } from '../stage/signal'
 
 function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange(value: boolean): void; label: string; hint?: string }) {
   return (
@@ -57,41 +54,6 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
       <h3>{title}</h3>
       <div className="setting-list">{children}</div>
     </section>
-  )
-}
-
-/** Says whether the lights have music to follow right now, and if not, why not. */
-function SignalStatus() {
-  const playing = usePlayback((state) => state?.isPlaying ?? false)
-  const elsewhere = usePlayback((state) => state?.activeHere === false)
-  const [live, setLive] = useState(() => currentSignal().live)
-  const shown = useRef(live)
-  useStageSignal(
-    (signal) => {
-      if (signal.live === shown.current) return
-      shown.current = signal.live
-      setLive(signal.live)
-    },
-    true,
-    'heard'
-  )
-  const text = REDUCED_MOTION.matches
-    ? 'Die Lichter stehen still, weil in Windows die Animationen ausgeschaltet sind.'
-    : !playing
-      ? 'Sobald Musik läuft, folgen ihr die Lichter.'
-      : elsewhere
-        ? 'Die Musik läuft auf einem anderen Gerät und ist hier nicht zu hören. Die Lichter laufen ohne sie.'
-        : live
-          ? 'Die Lichter folgen der Musik.'
-          : 'Es kommt kein Ton an. Die Lichter laufen ohne Musik.'
-  return (
-    <div className="setting" role="status">
-      <span className="setting-text">
-        Signal
-        <small>{text}</small>
-      </span>
-      <Equalizer paused={!playing || !live} />
-    </div>
   )
 }
 
@@ -266,13 +228,6 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
           </Group>
 
           <Group title="Bühne">
-            <Switch
-              label="Lichtshow"
-              hint="Die Scheinwerfer in Now Playing folgen dem, was der Computer abspielt. Dafür wird nur gemessen, wie laut es ist; nichts wird aufgezeichnet."
-              checked={settings.lightShow !== 'off'}
-              onChange={(on) => set({ lightShow: on ? 'full' : 'off' })}
-            />
-            {settings.lightShow !== 'off' && <SignalStatus />}
             <Switch label="Video-Clips auf der Leinwand" hint="Hat ein Titel einen Clip, läuft er statt des Covers." checked={settings.showClip} onChange={(showClip) => set({ showClip })} />
             <Segmented
               label="Lyrics-Größe"
