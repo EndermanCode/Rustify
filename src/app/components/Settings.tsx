@@ -157,17 +157,33 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
   const file = useRef<HTMLInputElement>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [version, setVersion] = useState('')
+  const [autostart, setAutostart] = useState(false)
   const [sleepKey, setSleepKey] = useState<SleepKey>(sleep.kind === 'track' ? 'track' : 'off')
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
     panel.current?.focus()
     void engine.shell.version().then(setVersion, () => {})
+    void engine.shell.autostart().then(setAutostart, () => {})
     return () => before?.focus?.()
   }, [])
 
   const set = (patch: Partial<SettingsData>): void => {
     if (!updateSettings(patch)) notify('Das konnte nicht gespeichert werden.')
+  }
+
+  const chooseAutostart = (on: boolean): void => {
+    engine.shell.setAutostart(on).then(
+      () => {
+        setAutostart(on)
+        // Started in the tray, the app is only of use if closing the window sends it back there.
+        if (on && !settings.closeToTray) {
+          set({ closeToTray: true })
+          void engine.shell.setCloseToTray(true)
+        }
+      },
+      () => notify('Der Autostart konnte nicht geändert werden.')
+    )
   }
 
   const chooseSleep = (key: SleepKey): void => {
@@ -328,6 +344,12 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
                 set({ closeToTray })
                 void engine.shell.setCloseToTray(closeToTray)
               }}
+            />
+            <Switch
+              label="Mit Windows starten"
+              hint="Rustify wartet nach der Anmeldung im Infobereich. Der Player ist dann schon bereit, wenn du das Fenster öffnest."
+              checked={autostart}
+              onChange={chooseAutostart}
             />
             <Segmented
               label="Updates"

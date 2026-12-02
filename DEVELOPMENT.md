@@ -19,6 +19,7 @@ Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne
 - Uhr mit vier Stilen, drei Größen, Sekunden und Datum (Einstellungen → Uhr)
 - Mini-Player (kleines Fenster, immer im Vordergrund)
 - Symbol im Infobereich mit Wiedergabe-Befehlen; auf Wunsch läuft die Musik beim Schließen weiter
+- Auf Wunsch startet die App mit Windows und wartet im Infobereich (Einstellungen → App); der Player ist dann schon bereit, wenn das Fenster geöffnet wird
 - Sleep-Timer, eigenes Hintergrundbild, Akzentfarbe aus dem Cover
 - Tastenkürzel (Liste in den Einstellungen)
 
@@ -30,6 +31,16 @@ Die App ist eine Tauri-2-Anwendung (Rust) mit zwei Fenstern:
 - **Engine-Fenster (unsichtbar):** Spotifys offizieller Web-Player `open.spotify.com` in Microsofts WebView2. Er übernimmt Login, Kopierschutz und Ton und wird nur zum Anmelden sichtbar.
 
 Ein in das Engine-Fenster eingefügtes Skript beobachtet den Datenverkehr der Seite und spricht dieselben internen Schnittstellen an wie sie: den geteilten Wiedergabe-Status (inklusive Queue), die GraphQL-Abfragen für Suche und Bibliothek, die Player-Befehle und die Lyrics. Beide Fenster tauschen sich über Tauri-Events aus.
+
+### Der Start
+
+Bereit ist der Player, sobald Spotifys Seite im Engine-Fenster ihr Token hat, sich als Gerät gemeldet hat und den Wiedergabe-Status kennt. Das dauert einige Sekunden und liegt größtenteils bei Spotify. Die App sorgt dafür, dass nichts dazukommt:
+
+- Das Engine-Fenster entsteht vor dem eigenen, damit Spotifys Seite so früh wie möglich lädt.
+- Was die Oberfläche in dieser Zeit fragt oder befiehlt, wartet in der Engine, bis die Seite so weit ist (`sessionReady` in `src/engine/net.ts`, höchstens 20 s nach dem Laden der Seite), statt zu scheitern oder die ladende Seite woandershin zu schicken.
+- Mit „Mit Windows starten“ trägt sich die App unter `HKCU\…\Run` ein (`src-tauri/src/autostart.rs`) und startet mit `--hidden` unsichtbar im Infobereich. Verlangt die Engine in dieser Zeit nach einer Anmeldung, erscheint Spotifys Fenster erst zusammen mit dem Hauptfenster.
+
+Wie lange der Start gedauert hat, steht im Log (siehe „Diagnose“).
 
 ### Die Lichtshow
 
@@ -107,7 +118,7 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 | `src/platform` | Verbindung der Oberfläche zur Engine und zum Mithören, plus Beispiel-Engine und Beispiel-Ton für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles |
 | `src/app/stage` | Die Bühne: Signal pro Frame (`signal.ts`), laufende Show (`show.ts`), Strahler, Leinwand |
-| `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen |
+| `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart |
 | `src-tauri/loopback` | Eigenes Crate: Mithören des Ausgabegeräts und Filterbank, ohne Abhängigkeit von Tauri |
 | `reference/spike` | Testskripte aus der Machbarkeitsprüfung |
 
@@ -115,7 +126,9 @@ Der Build-Ordner von Rust liegt bewusst außerhalb des Projekts (`src-tauri/.car
 
 ## Diagnose
 
-`RUSTIFY_SELFTEST=1` lässt die Engine nach dem Start einen Prüflauf gegen den echten Player fahren (Starten mitten in einem Album, Weiter, Sprung in der Warteschlange zu einem Album-Titel und zu einem eingereihten Titel). `RUSTIFY_PROBE=1` startet nichts, sondern schreibt 15 s nach dem Start einmal auf, wie der Wiedergabe-Status gerade aussieht (nur Feldnamen und Statuscodes). Ergebnisse und Fehler der Engine stehen in `%LOCALAPPDATA%\local.spotifyreskin.app\logs\engine.log` (ohne Token). Dort meldet sich auch das Mithören für die Lichtshow, mit `[audio]` am Zeilenanfang: Format des Ausgabegeräts, Gerätewechsel, Fehler.
+`RUSTIFY_SELFTEST=1` lässt die Engine nach dem Start einen Prüflauf gegen den echten Player fahren (Starten mitten in einem Album, Weiter, Sprung in der Warteschlange zu einem Album-Titel und zu einem eingereihten Titel). `RUSTIFY_PROBE=1` startet nichts, sondern schreibt 15 s nach dem Start einmal auf, wie der Wiedergabe-Status gerade aussieht (nur Feldnamen und Statuscodes). Jeder Start schreibt seine Zeiten ins Log, in Millisekunden seit Programmstart: `[start] engine window` und `[start] main window` (wann die Fenster standen) und einmal `startup` mit den Etappen der Seite – `script` (Skript läuft), `token`, `listHeaders` und `playerHeaders` (die Seite hat ihre ersten angemeldeten Anfragen gestellt), `device`, `state` und `ready`. `RUSTIFY_ENGINE_URL=/queue` lässt die Engine auf einer anderen Seite des Web-Players starten als der Startseite, um zu vergleichen, welche schneller bereit ist; `page` in der `startup`-Zeile nennt die Seite.
+
+Ergebnisse und Fehler der Engine stehen in `%LOCALAPPDATA%\local.spotifyreskin.app\logs\engine.log` (ohne Token). Dort meldet sich auch das Mithören für die Lichtshow, mit `[audio]` am Zeilenanfang: Format des Ausgabegeräts, Gerätewechsel, Fehler.
 
 ## Bekannte Probleme
 

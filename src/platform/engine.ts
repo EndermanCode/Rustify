@@ -5,6 +5,7 @@ import { getVersion } from '@tauri-apps/api/app'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { EVENTS, type EngineApi, type EngineMethod, type EngineStatus, type PlayerState, type RpcReply, type RpcRequest } from '../core/protocol'
+import { note } from './log'
 import { createMockEngine } from './mockEngine'
 
 export interface Engine {
@@ -26,6 +27,9 @@ export interface Shell {
   /** Shrinks the window to a small always-on-top player, or restores it. */
   miniPlayer(on: boolean): Promise<void>
   setCloseToTray(enabled: boolean): Promise<void>
+  /** Whether the app starts with Windows, waiting in the tray. */
+  autostart(): Promise<boolean>
+  setAutostart(enabled: boolean): Promise<void>
   /** Forgets the Spotify login and all stored data, giving a brand-new session. */
   resetSession(): Promise<void>
   version(): Promise<string>
@@ -58,9 +62,15 @@ function createTauriEngine(): Engine {
   let markUp = (): void => {}
   const up = new Promise<void>((resolve) => (markUp = resolve))
   let boot: string | undefined
+  let sawReady = false
   void listen<EngineStatus>(EVENTS.status, ({ payload }) => {
     isUp = true
     markUp()
+    // Next to the engine's own `startup` line, this says how long the news took to get here.
+    if (payload?.ready && !sawReady) {
+      sawReady = true
+      note('ui knows the player is ready')
+    }
     // Spotify's page was loaded anew, as after a fresh login: what it was asked before is lost with the
     // old page. Saying so at once lets the askers ask again, instead of waiting out the time limit.
     if (boot !== undefined && payload?.boot !== undefined && payload.boot !== boot) {
@@ -124,6 +134,8 @@ function createTauriEngine(): Engine {
       close: () => void getCurrentWindow().close(),
       miniPlayer: (on) => invoke('mini_player', { on }),
       setCloseToTray: (enabled) => invoke('set_close_to_tray', { enabled }),
+      autostart: () => invoke('autostart_get'),
+      setAutostart: (enabled) => invoke('autostart_set', { enabled }),
       resetSession: () => invoke('reset_session'),
       version: getVersion,
       checkUpdate: (dev) => invoke('update_check', { dev }),

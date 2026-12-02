@@ -170,6 +170,7 @@ export function createMockEngine(): Engine {
     logout: async () => {}
   }
 
+  let autostart = false
   return {
     api,
     onState(handler) {
@@ -189,6 +190,8 @@ export function createMockEngine(): Engine {
       close() {},
       miniPlayer: async () => {},
       setCloseToTray: async () => {},
+      autostart: async () => autostart,
+      setAutostart: async (enabled) => void (autostart = enabled),
       resetSession: async () => {},
       version: async () => 'Vorschau',
       // `?update` pretends a newer version is out.

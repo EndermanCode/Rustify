@@ -15,6 +15,7 @@ Du meldest dich ganz normal mit deinem Spotify-Konto an. Ein Developer-Konto ode
 - **Spotify Connect:** Wiedergabe auf ein anderes Gerät legen – oder Handy und Desktop-App von hier aus fernsteuern, samt Titel, Cover, Warteschlange und Lyrics
 - **Mini-Player:** kleines Fenster, das immer im Vordergrund bleibt
 - **Im Hintergrund:** Symbol im Infobereich mit Wiedergabe-Befehlen; auf Wunsch läuft die Musik beim Schließen weiter
+- **Mit Windows starten:** auf Wunsch wartet Rustify nach der Anmeldung im Infobereich, und der Player ist sofort da, wenn du das Fenster öffnest
 - **Sleep-Timer:** nach einer festen Zeit oder am Ende des Titels
 - **Aussehen:** eigenes Hintergrundbild, Akzentfarbe aus dem Cover, Transparenz, Lyrics-Größe, Uhr in vier Stilen und drei Größen
 
@@ -55,6 +56,8 @@ macOS und Linux werden nicht unterstützt.
 ## Wenn etwas nicht klappt
 
 **Titel werden nach wenigen Sekunden übersprungen.** Spotify verweigert der App dann zeitweise die Wiedergabe. Die App pausiert in diesem Fall von selbst und bietet **Neu anmelden** an – danach läuft es wieder. Es hilft, nicht sehr schnell hintereinander durch viele Titel zu springen.
+
+**Der Player braucht nach dem Start lange.** Spotify muss im Hintergrund erst laden; das dauert einige Sekunden. Mit *Einstellungen → App → Mit Windows starten* läuft Rustify schon, bevor du es öffnest.
 
 **Die App bleibt beim Laden hängen oder zeigt nichts an.** Melde dich in den Einstellungen unter *Konto* ab und wieder an. Hilft das nicht, kann Spotify etwas geändert haben; schau dann nach einer neueren Version.
 

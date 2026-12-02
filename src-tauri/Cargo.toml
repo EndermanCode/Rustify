@@ -24,3 +24,7 @@ serde_json = "1"
 ureq = { version = "2", features = ["json", "native-certs"] }
 # Listens to what the computer plays, for the light show.
 rustify-loopback = { path = "loopback" }
+
+# The entry that makes Windows start the app at login.
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"

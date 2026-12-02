@@ -3,7 +3,7 @@
 import { completeTrack, stateFromCluster } from '../core/mappers'
 import { DJ_URI, EVENTS, type EngineStatus, type PlayerState, type RpcReply, type RpcRequest, type Track } from '../core/protocol'
 import { api, currentSong } from './api'
-import { installHooks, onChange, pruneElements, session, setLoggedIn } from './net'
+import { installHooks, onChange, pruneElements, reached, session, setLoggedIn, sinceStart } from './net'
 import * as meta from './meta'
 import * as mutations from './mutations'
 import { selftest } from './selftest'
@@ -66,9 +66,16 @@ function start(): void {
     return next
   }
 
+  // Where the page started; it is sent elsewhere later, to answer questions.
+  const startedOn = location.pathname
+  let timed = false
   let lastStatus = ''
   function announceStatus(force = false): void {
     const current = status()
+    if (current.ready && !timed) {
+      timed = true
+      log('startup', { page: startedOn, ...reached, ready: sinceStart() })
+    }
     const key = JSON.stringify(current)
     if (!force && key === lastStatus) return
     lastStatus = key

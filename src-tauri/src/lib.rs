@@ -2,6 +2,7 @@
 //! The engine does login, DRM and audio; a script injected into it talks to the UI through events.
 
 mod audio;
+mod autostart;
 mod update;
 
 use std::{
@@ -12,6 +13,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Mutex,
     },
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -27,6 +29,15 @@ const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreen
 
 const ENGINE_URL: &str = "https://open.spotify.com/";
 
+/// Where the engine starts. `RUSTIFY_ENGINE_URL=/queue` tries another page of the web player, to compare
+/// how long each takes to be ready; the times are in the log. Anything but a path on the player is ignored.
+fn engine_start_url() -> String {
+    match std::env::var("RUSTIFY_ENGINE_URL") {
+        Ok(path) if path.starts_with('/') && !path.starts_with("//") => format!("{}{}", ENGINE_URL.trim_end_matches('/'), path),
+        _ => ENGINE_URL.into(),
+    }
+}
+
 const MIN_SIZE: (f64, f64) = (940.0, 600.0);
 const MINI_SIZE: (f64, f64) = (420.0, 148.0);
 
@@ -36,6 +47,9 @@ struct Shell {
     close_to_tray: AtomicBool,
     /// Size, position and maximised state of the main window before it became the mini player.
     restore: Mutex<Option<(PhysicalSize<u32>, PhysicalPosition<i32>, bool)>>,
+    /// The login window was asked for while the app sat in the tray. Nobody is there to log in then, so
+    /// it is shown together with the main window.
+    login_wanted: AtomicBool,
 }
 
 fn text(err: tauri::Error) -> String {
@@ -44,9 +58,13 @@ fn text(err: tauri::Error) -> String {
 
 /// Shows the engine window for logging in, or hides it again.
 #[tauri::command]
-async fn engine_visible(app: AppHandle, visible: bool) -> Result<(), String> {
+async fn engine_visible(app: AppHandle, shell: State<'_, Shell>, visible: bool) -> Result<(), String> {
     let engine = app.get_webview_window("engine").ok_or("engine window missing")?;
-    if visible {
+    let main_shown = app.get_webview_window("main").is_some_and(|main| main.is_visible().unwrap_or(true));
+    shell.login_wanted.store(visible && !main_shown, Ordering::Relaxed);
+    if visible && !main_shown {
+        Ok(())
+    } else if visible {
         engine.show().and_then(|_| engine.set_focus())
     } else {
         engine.hide()
@@ -132,6 +150,19 @@ async fn update_install(app: AppHandle, window: WebviewWindow, version: String) 
     Ok(())
 }
 
+/// Whether the app starts with Windows, in the tray.
+#[tauri::command]
+fn autostart_get(window: WebviewWindow) -> Result<bool, String> {
+    own_window(&window)?;
+    Ok(autostart::enabled())
+}
+
+#[tauri::command]
+fn autostart_set(window: WebviewWindow, enabled: bool) -> Result<(), String> {
+    own_window(&window)?;
+    autostart::set(enabled)
+}
+
 fn append(path: &PathBuf, line: &str) {
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "{line}");
@@ -143,6 +174,12 @@ fn show_main(app: &AppHandle) {
         let _ = main.show();
         let _ = main.unminimize();
         let _ = main.set_focus();
+    }
+    if app.state::<Shell>().login_wanted.swap(false, Ordering::Relaxed) {
+        if let Some(engine) = app.get_webview_window("engine") {
+            let _ = engine.show();
+            let _ = engine.set_focus();
+        }
     }
 }
 
@@ -186,9 +223,17 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn run() {
+    // How long the start takes is measured from here, by this clock and by the one the windows share.
+    let started = Instant::now();
+    let started_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis());
     tauri::Builder::default()
         // Two instances would mean two web players fighting over the same Spotify session.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Windows starting the app at login while it is already running is no reason to pop up.
+            if !args.iter().any(|arg| arg == autostart::HIDDEN_FLAG) {
+                show_main(app)
+            }
+        }))
         .manage(Shell::default())
         .invoke_handler(tauri::generate_handler![
             engine_visible,
@@ -197,28 +242,23 @@ pub fn run() {
             mini_player,
             update_check,
             update_install,
+            autostart_get,
+            autostart_set,
             audio::audio_start,
             audio::audio_stop
         ])
-        .setup(|app| {
+        .setup(move |app| {
             // Diagnostics from the engine script (errors, self-test results). Never contains tokens.
             let log_dir = app.path().app_log_dir()?;
             std::fs::create_dir_all(&log_dir)?;
             let log_path = log_dir.join("engine.log");
             let _ = std::fs::remove_file(&log_path);
             app.manage(audio::Audio::new(log_path.clone()));
-            app.listen_any("engine:log", move |event| append(&log_path, event.payload()));
-
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Rustify")
-                .inner_size(1360.0, 840.0)
-                .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
-                .center()
-                // The UI draws its own title bar.
-                .decorations(false)
-                .shadow(true)
-                .additional_browser_args(BROWSER_ARGS)
-                .build()?;
+            {
+                let log_path = log_path.clone();
+                app.listen_any("engine:log", move |event| append(&log_path, event.payload()));
+            }
+            let note = |what: &str| append(&log_path, &format!("[start] {what} after {} ms", started.elapsed().as_millis()));
 
             // RUSTIFY_SELFTEST=1 makes the engine run its scripted command check after start-up.
             // RUSTIFY_PROBE=1 makes it log once what the playback state looks like, for diagnosis.
@@ -229,9 +269,11 @@ pub fn run() {
             } else {
                 ""
             };
-            let script = include_str!("../../dist-engine/engine.js").replace("__RUSTIFY_FLAGS__", flags);
+            let script = include_str!("../../dist-engine/engine.js").replace("__RUSTIFY_FLAGS__", flags).replace("__RUSTIFY_STARTED__", &started_at.to_string());
 
-            WebviewWindowBuilder::new(app, "engine", WebviewUrl::External(ENGINE_URL.parse().expect("valid url")))
+            // The engine comes first: Spotify's page takes seconds to be ready, and every moment it
+            // starts earlier is a moment the player is there sooner. The app's own window is quick.
+            WebviewWindowBuilder::new(app, "engine", WebviewUrl::External(engine_start_url().parse().expect("valid url")))
                 .title("Bei Spotify anmelden")
                 .inner_size(1100.0, 800.0)
                 .center()
@@ -239,6 +281,21 @@ pub fn run() {
                 .additional_browser_args(BROWSER_ARGS)
                 .initialization_script(&script)
                 .build()?;
+            note("engine window");
+
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("Rustify")
+                .inner_size(1360.0, 840.0)
+                .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
+                .center()
+                // The UI draws its own title bar.
+                .decorations(false)
+                .shadow(true)
+                // Started by Windows at login, the app waits in the tray until it is asked for.
+                .visible(!autostart::started_hidden())
+                .additional_browser_args(BROWSER_ARGS)
+                .build()?;
+            note("main window");
 
             build_tray(app.handle())?;
             Ok(())
