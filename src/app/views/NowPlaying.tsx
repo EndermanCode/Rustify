@@ -1,19 +1,20 @@
 // Full-window view, built like a concert stage: what is playing on a screen with its lyrics, the queue
 // as a setlist, lamps above. It is a sheet that rises from the dock and can be dragged back down.
 
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { activeIndex } from '../../core/lrc'
-import { DJ_URI, upcoming, type Lyrics, type PlayerState, type Track } from '../../core/protocol'
+import { DJ_URI, type Lyrics, type Track } from '../../core/protocol'
+import { keyed } from '../../core/share'
 import { project, rubberband, SPRINGS, velocityOf } from '../../core/spring'
 import { Clock } from '../components/Clock'
 import { NoteIcon } from '../components/icons'
 import { LikeButton } from '../components/LikeButton'
-import { Equalizer, Thumb, useTrackMenu } from '../components/lists'
+import { Equalizer, smallArt, Thumb, useTrackMenu } from '../components/lists'
 import { useMenu } from '../components/Menu'
 import { aheadOnHover } from '../data'
 import { REDUCED_MOTION, SpringValue } from '../motion'
 import { routeForUri, useNav } from '../nav'
-import { useEngineData, usePlayer } from '../player'
+import { notify, play, run, skipTo, useEngineData, useIsPending, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
 import { useCrossfade } from '../presence'
 import { updateSettings, useSettings } from '../settings'
 import { LedBackdrop, LedPicture, Truss } from '../stage/LedWall'
@@ -22,13 +23,16 @@ import { StageLights } from '../stage/StageLights'
 // Lines light up slightly early so the eye arrives before the voice.
 const LEAD_MS = 180
 
-/** @param none what to say when there are no lyrics, if not the usual sentence */
-export function LyricsView({ lyrics, position, none }: { lyrics: Lyrics | null | 'loading'; position: number; none?: string }) {
-  const { run } = usePlayer()
+/**
+ * The lyrics, with the line being sung in the middle. It follows the playback position by itself and
+ * is drawn again when the line changes, not with every tick of the position.
+ * @param none what to say when there are no lyrics, if not the usual sentence
+ */
+export function LyricsView({ lyrics, none }: { lyrics: Lyrics | null | 'loading'; none?: string }) {
   const listRef = useRef<HTMLOListElement>(null)
   const [offset, setOffset] = useState(0)
   const synced = lyrics !== 'loading' && lyrics?.synced ? lyrics.lines : null
-  const index = synced ? activeIndex(synced, position + LEAD_MS) : -1
+  const index = usePositionOf((ms) => (synced ? activeIndex(synced, ms + LEAD_MS) : -1))
 
   useLayoutEffect(() => {
     const el = listRef.current?.children[Math.max(index, 0)] as HTMLElement | undefined
@@ -72,14 +76,13 @@ export function LyricsView({ lyrics, position, none }: { lyrics: Lyrics | null |
  * One entry of the queue. A click on one that is still to come jumps ahead to it; `active` marks the
  * track that is playing, which has nowhere to jump to.
  */
-export function QueueRow({ track, active }: { track: Track; active?: boolean }) {
-  const { play, skipTo, pending } = usePlayer()
+export const QueueRow = memo(function QueueRow({ track, active }: { track: Track; active?: boolean }) {
   const menu = useMenu()
   const trackMenu = useTrackMenu()
-  const waiting = !active && pending === track.uri
+  const waiting = useIsPending(active ? null : track.uri)
   const content = (
     <>
-      <Thumb src={track.cover} />
+      <Thumb src={smallArt(track.cover, track.thumb)} />
       <span className="row-text">
         <span className="row-title">{track.name}</span>
         <span className="row-sub">{track.artists}</span>
@@ -98,7 +101,7 @@ export function QueueRow({ track, active }: { track: Track; active?: boolean }) 
       )}
     </li>
   )
-}
+})
 
 /** The cover with its glow. A new cover fades in over the previous one. */
 export function Cover({ src }: { src: string | null }) {
@@ -136,8 +139,6 @@ function PageLink({ uri, label, children }: { uri?: string; label: string; child
 }
 
 interface StageProps {
-  state: PlayerState
-  position: number
   /** Address of the track's video clip, if it has one and clips are wanted. */
   clip: string | null
   onClipFail(): void
@@ -146,7 +147,6 @@ interface StageProps {
 /** Turns the light show on and off without leaving Now Playing. The choice is kept like any other setting. */
 function ShowSwitch() {
   const { lightShow } = useSettings()
-  const { notify } = usePlayer()
   return (
     <button
       type="button"
@@ -163,48 +163,59 @@ function ShowSwitch() {
   )
 }
 
+/** The queue beside the screen: what is on, and what comes after it. */
+function Setlist({ track }: { track: Track }) {
+  const next = usePlayerValue((data) => data.upNext)
+  const dj = usePlayback((state) => state?.contextUri === DJ_URI)
+  return (
+    <aside className="queue setlist" aria-label="Warteschlange">
+      <h2>Auf der Bühne</h2>
+      <ul>
+        <QueueRow track={track} active />
+      </ul>
+      {dj && <p className="queue-note">Der nächste Titel bleibt eine Überraschung.</p>}
+      {next.length > 0 && (
+        <>
+          <h2>Setlist</h2>
+          <ul className="setlist-scroll">
+            {keyed(next.slice(0, 50)).map(([key, t]) => (
+              <QueueRow key={key} track={t} />
+            ))}
+          </ul>
+        </>
+      )}
+    </aside>
+  )
+}
+
 /**
  * The stage: a screen showing what is playing and its lyrics, the setlist beside it, a truss of lamps
  * above and their light over everything.
  */
-function Stage({ state, position, clip, onClipFail }: StageProps) {
+function Stage({ clip, onClipFail }: StageProps) {
   const settings = useSettings()
-  const track = state.track!
+  const track = useTrack()
+  const isPlaying = usePlayback((state) => state?.isPlaying ?? false)
+  const djSpeaking = usePlayback((state) => state?.djSpeaking ?? false)
+  const elsewhere = usePlayback((state) => (state && !state.activeHere ? state.activeDevice : null))
   // What the DJ says has no lyrics to look up.
-  const lyrics = useEngineData(state.djSpeaking ? null : `lyrics:${track.uri}`, (api) => api.lyrics(track.uri))
-  // A track whose title has not arrived yet would be an empty row; it joins the list once it has one.
-  const next = upcoming(state).filter((t) => t.name)
+  const lyrics = useEngineData(track && !djSpeaking ? `lyrics:${track.uri}` : null, (api) => api.lyrics(track!.uri))
   const video = useRef<HTMLVideoElement>(null)
+  if (!track) return null
 
   return (
-    <div className={`stage lyrics-${settings.lyricSize}${settings.showClock ? '' : ' no-clock'}${clip ? ' has-clip' : ''}`} data-playing={state.isPlaying}>
+    <div className={`stage lyrics-${settings.lyricSize}${settings.showClock ? '' : ' no-clock'}${clip ? ' has-clip' : ''}`} data-playing={isPlaying}>
       <div className="stage-venue" aria-hidden="true" />
       <Truss />
       <div className="led-wall">
-        <LedBackdrop cover={track.cover} video={video} moving={state.isPlaying && !REDUCED_MOTION.matches} />
-        <aside className="queue setlist" aria-label="Warteschlange">
-          <h2>Auf der Bühne</h2>
-          <ul>
-            <QueueRow track={track} active />
-          </ul>
-          {state.contextUri === DJ_URI && <p className="queue-note">Der nächste Titel bleibt eine Überraschung.</p>}
-          {next.length > 0 && (
-            <>
-              <h2>Setlist</h2>
-              <ul className="setlist-scroll">
-                {next.slice(0, 50).map((t, i) => (
-                  <QueueRow key={`${t.uid ?? t.uri}-${i}`} track={t} />
-                ))}
-              </ul>
-            </>
-          )}
-        </aside>
+        <LedBackdrop cover={track.cover} video={video} moving={isPlaying && !REDUCED_MOTION.matches} />
+        <Setlist track={track} />
         <section className="now" aria-label="Aktueller Titel">
-          <LedPicture cover={track.cover} clip={clip} playing={state.isPlaying} video={video} onClipFail={onClipFail} />
+          <LedPicture cover={track.cover} clip={clip} playing={isPlaying} video={video} onClipFail={onClipFail} />
           <div className="lower-third swap-in" key={track.uri}>
-            {state.djSpeaking && (
+            {djSpeaking && (
               <p className="lower-dj" role="status">
-                <Equalizer paused={!state.isPlaying} /> DJ Ben spricht
+                <Equalizer paused={!isPlaying} /> DJ Ben spricht
               </p>
             )}
             <div className="lower-title">
@@ -225,11 +236,11 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
                 </PageLink>
               </p>
             )}
-            {!state.activeHere && state.activeDevice && <p className="lower-device">Wiedergabe auf {state.activeDevice}</p>}
+            {elsewhere && <p className="lower-device">Wiedergabe auf {elsewhere}</p>}
           </div>
         </section>
         {settings.showClock && <Clock />}
-        <LyricsView lyrics={state.djSpeaking ? null : lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} position={position} none={state.djSpeaking ? 'DJ Ben spricht gerade.' : undefined} />
+        <LyricsView lyrics={djSpeaking ? null : lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} none={djSpeaking ? 'DJ Ben spricht gerade.' : undefined} />
       </div>
       {settings.lightShow !== 'off' && <StageLights />}
       <ShowSwitch />
@@ -237,6 +248,8 @@ function Stage({ state, position, clip, onClipFail }: StageProps) {
   )
 }
 
+/** What lies behind the sheet and follows its movement: see `--sheet` in the styles. */
+const RECEDING = '.shell, .dock'
 const HYSTERESIS_PX = 8
 /** Fraction of the height the projected end point must pass for a release to dismiss the sheet. */
 const DISMISS_AT = 0.4
@@ -259,11 +272,15 @@ function Sheet({ open, onClose, children }: SheetProps) {
   const handoff = useRef<number | undefined>(undefined)
   const drag = useRef<{ startY: number; startClosed: number; active: boolean; samples: [number, number][] } | null>(null)
 
+  // What recedes as the sheet rises. They are told directly: a value set on the whole document would
+  // have every element in it worked out again on each frame of the movement.
+  const behind = useRef<HTMLElement[]>([])
   const spring = useRef<SpringValue>(null)
   spring.current ??= new SpringValue(open ? 0 : 1, (closed) => {
     if (ref.current) ref.current.style.transform = `translate3d(0, ${closed * 100}%, 0)`
-    // Everything behind the sheet recedes as it rises.
-    document.documentElement.style.setProperty('--sheet', String(Math.min(1, Math.max(0, 1 - closed))))
+    if (!behind.current.every((el) => el.isConnected) || behind.current.length === 0) behind.current = [...document.querySelectorAll<HTMLElement>(RECEDING)]
+    const risen = String(Math.min(1, Math.max(0, 1 - closed)))
+    for (const el of behind.current) el.style.setProperty('--sheet', risen)
   })
 
   useLayoutEffect(() => {
@@ -286,7 +303,7 @@ function Sheet({ open, onClose, children }: SheetProps) {
   useEffect(
     () => () => {
       spring.current?.stop()
-      document.documentElement.style.removeProperty('--sheet')
+      for (const el of document.querySelectorAll<HTMLElement>(RECEDING)) el.style.removeProperty('--sheet')
     },
     []
   )

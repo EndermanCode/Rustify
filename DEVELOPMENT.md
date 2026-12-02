@@ -53,6 +53,16 @@ Der Ton ist kopiergeschützt und lässt sich im Engine-Fenster nicht abgreifen, 
 
 Kommt kein Ton an (anderes Gerät, kein Ausgabegerät, Fehler beim Mithören), läuft eine ruhige Show ohne Musik; die Wiedergabe hängt nie davon ab.
 
+### Was die Oberfläche neu zeichnet
+
+Der Wiedergabe-Status kommt als Kopie aus dem anderen Fenster, etwa einmal pro Sekunde, und die Position läuft dazwischen von selbst weiter. Würde beides einfach durch die ganze Oberfläche gereicht, zeichnete sie sich mehrmals pro Sekunde komplett neu. Deshalb:
+
+- Der Zustand liegt in einem Speicher außerhalb von React (`src/app/playerStore.ts`, darunter `src/core/store.ts`). Jede Komponente holt sich mit einem Auswahl-Hook nur ihr Stück (`usePlayback`, `useTrack`, `usePlayMark`, `useIsPending` …) und wird nur neu gezeichnet, wenn sich dieses Stück ändert. Eine Auswahl gibt deshalb nie ein frisch gebautes Objekt zurück.
+- Beim Annehmen eines Zustands werden unveränderte Teile durch die schon gehaltenen ersetzt (`src/core/share.ts`), damit „dasselbe Objekt“ auch „unverändert“ heißt.
+- Die Position holen sich nur die Stellen, die sie zeigen (`usePositionOf`): der Regler viermal pro Sekunde, die Zeitanzeige einmal, die Lyrics beim Zeilenwechsel.
+- Zeilen von Listen sind eigene, memoisierte Komponenten und bekommen nur Dinge gereicht, die gleich bleiben. Was außerhalb des Sichtbaren liegt, wird weder ausgerichtet noch gemalt (`content-visibility`); lange Kartenreihen werden abschnittsweise eingehängt.
+- Wiederkehrende Arbeit, die nur das Bild betrifft, hängt an `everyVisible` (`src/app/visible.ts`): Im Infobereich oder minimiert passiert nichts. Die Bild-Schleife der Bühne (`src/app/stage/signal.ts`) läuft nur, solange etwas Sichtbares sie braucht.
+
 ### Laden von Listen
 
 Die Engine fragt Spotify so, wie sie es der Seite abgeschaut hat: Sie merkt sich deren letzte Anfrage je Art („Vorlage“) und wiederholt sie mit anderen Angaben. Kennt sie für eine Art noch keine Vorlage, schickt sie die Seite an die passende Adresse und nimmt deren eigene Antwort – das dauert Sekunden. Damit das selten nötig ist:
@@ -91,7 +101,7 @@ npm run dev
 | `npm test` | Unit-Tests (Vitest) |
 | `cargo test -p rustify-loopback` | Tests der Filterbank, in `src-tauri`; läuft auf jedem System |
 
-Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings`, `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?nojump` (Sprünge in der Warteschlange scheitern), `?slow=2000` (jede Antwort braucht so lange), `?flaky` (jede zweite Abfrage scheitert), `?offline` (alle scheitern).
+Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings`, `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?nojump` (Sprünge in der Warteschlange scheitern), `?many` (40 weitere Playlists in der Bibliothek; `?many=1500` nennt die Zahl), `?tracks=1000` (jede Liste ist so lang), `?slow=2000` (jede Antwort braucht so lange), `?flaky` (jede zweite Abfrage scheitert), `?offline` (alle scheitern).
 
 Im Browser kommt der Ton für die Lichtshow aus einem ausgedachten Lied, das abwechselnd ruhig und laut ist. `?energy=calm` und `?energy=loud` halten es in einem der beiden Zustände, `?energy=wall` spielt harten Techno mit 200 BPM, `?noaudio` liefert gar kein Signal.
 
@@ -113,7 +123,7 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 
 | Ordner | Inhalt |
 | --- | --- |
-| `src/core` | Reine Logik mit Tests: Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Farben aus dem Cover, Deutung des Tons (`stage.ts`, `tempo.ts`), Lichtpult (`rig.ts`), Zählung beim Nachladen (`paging.ts`), Aufbewahren von Antworten (`keep.ts`) |
+| `src/core` | Reine Logik mit Tests: Speicher für Zustand (`store.ts`, `share.ts`), Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Farben aus dem Cover, Deutung des Tons (`stage.ts`, `tempo.ts`), Lichtpult (`rig.ts`), Zählung beim Nachladen (`paging.ts`), Aufbewahren von Antworten (`keep.ts`) |
 | `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
 | `src/platform` | Verbindung der Oberfläche zur Engine und zum Mithören, plus Beispiel-Engine und Beispiel-Ton für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles |

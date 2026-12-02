@@ -10,6 +10,13 @@ import { note } from '../../platform/log'
 /** @param dt milliseconds since the frame before */
 export type FrameListener = (signal: StageSignal, dt: number) => void
 
+/**
+ * What a listener needs frames for. `always`: it draws something that moves whether or not any music
+ * can be heard, like the lights. `heard`: it only ever shows the music itself, like the ring round the
+ * play button; while nothing is listened to there is nothing for it to show, and it is not called.
+ */
+export type Need = 'always' | 'heard'
+
 /** Listening goes on for this long after nobody wants it, so that a quick pause does not restart it. */
 const LINGER_MS = 2000
 /** Without a frame for this long the window is hidden or minimised, and nobody sees the lights. */
@@ -19,6 +26,9 @@ const REPORT_MS = 30_000
 
 const stage = createStage()
 const listeners = new Set<FrameListener>()
+/** How many of the listeners need frames whatever happens. */
+let always = 0
+let running = false
 let wanted = false
 let stop: (() => void) | null = null
 let linger: ReturnType<typeof setTimeout> | undefined
@@ -53,6 +63,19 @@ function settle(): void {
   }
 }
 
+/**
+ * Whether there is anything to draw frames for. Without a listener that always needs them, that is
+ * only while the music is listened to, and after that until the listeners have seen it fall silent.
+ */
+const framesWanted = (): boolean => always > 0 || (listeners.size > 0 && (wanted || stop !== null || latest.live))
+
+function start(): void {
+  if (running || !framesWanted()) return
+  running = true
+  lastFrameAt = performance.now()
+  frame = requestAnimationFrame(tick)
+}
+
 function tick(): void {
   const now = performance.now()
   const dt = Math.min(now - lastFrameAt, 100)
@@ -76,26 +99,30 @@ function tick(): void {
     reported = latest
   }
   listeners.forEach((listener) => listener(latest, dt))
-  frame = requestAnimationFrame(tick)
+  if (framesWanted()) frame = requestAnimationFrame(tick)
+  else running = false
 }
 
 /** Says whether there is music worth listening to: something is playing on this computer and the show is on. */
 export function setListening(on: boolean): void {
   wanted = on
   settle()
+  start()
 }
 
-/** Calls `listener` once per frame until what is returned is called. */
-export function subscribe(listener: FrameListener): () => void {
+/** Calls `listener` once per frame, for as long as its `need` says there is something to show, until what is returned is called. */
+export function subscribe(listener: FrameListener, need: Need = 'always'): () => void {
   listeners.add(listener)
-  if (listeners.size === 1) {
-    lastFrameAt = performance.now()
-    frame = requestAnimationFrame(tick)
-  }
+  if (need === 'always') always++
   settle()
+  start()
   return () => {
     listeners.delete(listener)
-    if (listeners.size === 0) cancelAnimationFrame(frame)
+    if (need === 'always') always--
+    if (listeners.size === 0) {
+      cancelAnimationFrame(frame)
+      running = false
+    }
     settle()
   }
 }
@@ -109,8 +136,8 @@ export function newSong(): void {
 export const currentSignal = (): StageSignal => latest
 
 /** Runs `listener` once per frame while the component is mounted and `active`. */
-export function useStageSignal(listener: FrameListener, active = true): void {
+export function useStageSignal(listener: FrameListener, active = true, need: Need = 'always'): void {
   const current = useRef(listener)
   current.current = listener
-  useEffect(() => (active ? subscribe((signal, dt) => current.current(signal, dt)) : undefined), [active])
+  useEffect(() => (active ? subscribe((signal, dt) => current.current(signal, dt), need) : undefined), [active, need])
 }

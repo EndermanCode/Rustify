@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { everyVisible } from '../visible'
 import { mountLights, setLayout } from './lights'
 
 type Box = [number, number, number, number]
@@ -26,10 +27,10 @@ export function StageLights() {
       setLayout({ truss: box('.truss i')[3], floor: wall[3], wall, picture: box('.led-picture') })
     }
     measure()
-    const timer = setInterval(measure, MEASURE_MS)
+    const stop = everyVisible(MEASURE_MS, measure)
     const unmount = mountLights(el, setFlat)
     return () => {
-      clearInterval(timer)
+      stop()
       unmount()
     }
   }, [])

@@ -7,13 +7,12 @@ import { engine } from '../../platform/engine'
 import { NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
 import { cache } from '../cache'
 import { Art, Cards, Empty, Loading, TrackRows } from '../components/lists'
-import { useEngineData, usePlayer } from '../player'
+import { notify, play, playerNow, toggle, useContextMark, useEngineData, useIsPending, usePlayerValue } from '../player'
 
 /** The search text survives leaving the search view and coming back. */
 let lastSearch = ''
 
 export function SearchView() {
-  const { play } = usePlayer()
   const [text, setText] = useState(lastSearch)
   const [query, setQuery] = useState(lastSearch.trim())
   const inputRef = useRef<HTMLInputElement>(null)
@@ -68,7 +67,7 @@ export function SearchView() {
 }
 
 export function LibraryView() {
-  const { library: result } = usePlayer()
+  const result = usePlayerValue((data) => data.library)
   return (
     <div className="view">
       <h1 className="view-title">Bibliothek</h1>
@@ -155,7 +154,8 @@ function useMoreTracks(list: TrackList | null): { state: 'idle' | 'loading' | 'd
   useEffect(() => {
     const el = sentinel.current
     if (!el || !more || state !== 'idle') return
-    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadRef.current(), { rootMargin: '1500px' })
+    // Measured against the scrolling view itself; against the window, the margin would not reach past the view's edge.
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadRef.current(), { root: el.closest('.content'), rootMargin: '1500px' })
     observer.observe(el)
     return () => observer.disconnect()
   }, [more, state, list?.covered])
@@ -171,13 +171,13 @@ function useMoreTracks(list: TrackList | null): { state: 'idle' | 'loading' | 'd
 }
 
 export function ListView({ uri }: { uri: string }) {
-  const { play, pending, api, notify, state, toggle, library } = usePlayer()
   const isAlbum = uri.startsWith('spotify:album:')
   const isDj = uri === DJ_URI
   const result = useEngineData(uri, (api) => (isAlbum ? api.album(uri) : api.playlist(uri)))
   // The DJ is a list Spotify will not describe, and can be started all the same: what the library
   // knows about it is enough for that.
-  const dj = isDj && result.status === 'error' && library.status === 'ready' ? library.data.find((item) => item.uri === uri) : undefined
+  const library = usePlayerValue((data) => (isDj ? data.library : null))
+  const dj = result.status === 'error' && library?.status === 'ready' ? library.data.find((item) => item.uri === uri) : undefined
   const list: TrackList | null =
     result.status === 'ready'
       ? result.data
@@ -185,15 +185,17 @@ export function ListView({ uri }: { uri: string }) {
         ? { uri, contextUri: uri, kind: 'playlist', name: dj?.name || 'DJ', subtitle: dj?.subtitle ?? '', image: dj?.image ?? null, tracks: [], total: 0, covered: 0, editable: false }
         : null
   const more = useMoreTracks(list)
+  const mark = useContextMark(list?.contextUri ?? null)
+  const pending = useIsPending(list?.contextUri ?? null)
   if (!list) return <div className="view">{result.status !== 'ready' && <Loading result={result} shape="page" />}</div>
   const tracks = list.tracks
   const liked = list.kind === 'collection'
-  const isCurrent = state?.contextUri === list.contextUri
+  const isCurrent = mark > 0
   // Spotify's own lists that arrive without titles are put together only once they play.
   const live = isDj || (list.kind === 'playlist' && list.editable === false && list.total === 0)
   const canRemove = liked || (list.kind === 'playlist' && list.editable !== false)
   const remove = (track: Track): void => {
-    const done = liked ? api.likedRemove([track.uri]) : api.playlistRemove(list.contextUri, [{ uri: track.uri, uid: track.uid }])
+    const done = liked ? engine.api.likedRemove([track.uri]) : engine.api.playlistRemove(list.contextUri, [{ uri: track.uri, uid: track.uid }])
     done.then(
       () => {
         // The entry disappears at once; Spotify's own list no longer has it either.
@@ -211,8 +213,8 @@ export function ListView({ uri }: { uri: string }) {
         kicker={isDj ? 'DJ' : KICKER[list.kind]}
         title={list.name}
         subtitle={[list.subtitle, live ? '' : `${list.total} Titel`].filter(Boolean).join(' · ')}
-        pending={pending === list.contextUri}
-        playing={isCurrent && state?.isPlaying}
+        pending={pending}
+        playing={mark === 2}
         // The list that is already running is paused and resumed here, not started over.
         onPlay={tracks.length > 0 || live ? () => (isCurrent ? toggle() : play({ contextUri: list.contextUri })) : undefined}
       />
@@ -247,14 +249,15 @@ export function ListView({ uri }: { uri: string }) {
 }
 
 export function ArtistView({ uri }: { uri: string }) {
-  const { play, pending, state, toggle } = usePlayer()
+  const mark = useContextMark(uri)
+  const pending = useIsPending(uri)
   const result = useEngineData(uri, (api) => api.artist(uri))
   if (result.status !== 'ready') return <div className="view"><Loading result={result} shape="page" /></div>
   const artist = result.data
 
   return (
     <div className="view">
-      <Header image={artist.image} round kicker="Künstler" title={artist.name} subtitle="" pending={pending === artist.uri} playing={state?.contextUri === artist.uri && state.isPlaying} onPlay={() => (state?.contextUri === artist.uri ? toggle() : play({ contextUri: artist.uri }))} />
+      <Header image={artist.image} round kicker="Künstler" title={artist.name} subtitle="" pending={pending} playing={mark === 2} onPlay={() => (playerNow().state?.contextUri === artist.uri ? toggle() : play({ contextUri: artist.uri }))} />
       {artist.topTracks.length > 0 && (
         <section>
           <h2>Beliebt</h2>

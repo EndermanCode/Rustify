@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { engine } from '../../platform/engine'
 import { REDUCED_MOTION } from '../motion'
-import { usePlayer, type SleepTimer } from '../player'
+import { notify, run, setSleep, usePlayback, usePlayerValue, type SleepTimer } from '../player'
 import { freshLogin } from '../session'
 import { Clock } from './Clock'
 import { Equalizer } from './lists'
@@ -62,20 +62,24 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 /** Says whether the lights have music to follow right now, and if not, why not. */
 function SignalStatus() {
-  const { state } = usePlayer()
+  const playing = usePlayback((state) => state?.isPlaying ?? false)
+  const elsewhere = usePlayback((state) => state?.activeHere === false)
   const [live, setLive] = useState(() => currentSignal().live)
   const shown = useRef(live)
-  useStageSignal((signal) => {
-    if (signal.live === shown.current) return
-    shown.current = signal.live
-    setLive(signal.live)
-  })
-  const playing = state?.isPlaying ?? false
+  useStageSignal(
+    (signal) => {
+      if (signal.live === shown.current) return
+      shown.current = signal.live
+      setLive(signal.live)
+    },
+    true,
+    'heard'
+  )
   const text = REDUCED_MOTION.matches
     ? 'Die Lichter stehen still, weil in Windows die Animationen ausgeschaltet sind.'
     : !playing
       ? 'Sobald Musik läuft, folgen ihr die Lichter.'
-      : !state?.activeHere
+      : elsewhere
         ? 'Die Musik läuft auf einem anderen Gerät und ist hier nicht zu hören. Die Lichter laufen ohne sie.'
         : live
           ? 'Die Lichter folgen der Musik.'
@@ -152,7 +156,7 @@ function UpdateRow({ version, update }: { version: string; update: Update }) {
 
 export function Settings({ closing, update, onClose }: { closing?: boolean; update: Update; onClose(): void }) {
   const settings = useSettings()
-  const { sleep, setSleep, run, notify } = usePlayer()
+  const sleep = usePlayerValue((data) => data.sleep)
   const panel = useRef<HTMLDivElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const [confirmReset, setConfirmReset] = useState(false)

@@ -1,151 +1,73 @@
-// App-wide access to the engine: live status and playback state, plus `run` for commands.
+// Keeps what the player is doing up to date for as long as the app runs: takes in what the engine
+// reports, loads the library, and lets requests, messages and the sleep timer run out. What it keeps
+// is read through `playerStore`.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { DJ_URI, positionAt, type EngineApi, type EngineStatus, type Entity, type PlayerState, type PlayRequest, type QueueEntry } from '../core/protocol'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { DJ_URI, positionAt } from '../core/protocol'
 import { engine } from '../platform/engine'
-import { rememberedLibrary, rememberLibrary } from './cache'
-import type { Loaded } from './data'
+import { rememberLibrary } from './cache'
+import { fail, playerNow, playingBeforePending, run, setSleep, store, takeState, usePlayback, usePlayerValue } from './playerStore'
 
 export { useEngineData, type Loaded } from './data'
-
-export type SleepTimer = { kind: 'off' } | { kind: 'at'; at: number } | { kind: 'track' }
-
-export interface Toast {
-  id: number
-  text: string
-  kind: 'info' | 'error'
-}
-
-interface PlayerContext {
-  status: EngineStatus
-  state: PlayerState | null
-  api: EngineApi
-  /** Runs a command; a failure is shown as a toast instead of being thrown. `done` is shown on success. */
-  run(action: (api: EngineApi) => Promise<unknown>, done?: string): void
-  /** Starts playback and marks the request as pending until Spotify reports it. */
-  play(request: PlayRequest): void
-  /** Jumps ahead to an entry of the queue, and marks it as pending until Spotify plays it. */
-  skipTo(entry: QueueEntry): void
-  /** Uri of the track or list that was asked for and has not started yet. */
-  pending: string | null
-  /** Play/pause, shown at once instead of after Spotify's confirmation. */
-  toggle(): void
-  toast: Toast | null
-  notify(text: string): void
-  sleep: SleepTimer
-  setSleep(timer: SleepTimer): void
-  /** The user's playlists, albums and artists; loaded once and shared by everything that lists them. */
-  library: Loaded<Entity[]>
-}
-
-const Context = createContext<PlayerContext | null>(null)
+export * from './playerStore'
 
 const PENDING_TIMEOUT_MS = 8000
 const LIBRARY_RETRIES = 3
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<EngineStatus>({ loggedIn: null, ready: false, blocked: false })
-  const [state, setState] = useState<PlayerState | null>(null)
-  const [toast, setToast] = useState<Toast | null>(null)
-  const [pending, setPending] = useState<string | null>(null)
-  const [sleep, setSleep] = useState<SleepTimer>({ kind: 'off' })
-  const stateRef = useRef(state)
-  stateRef.current = state
-  const toastId = useRef(0)
-  /** What was playing when the pending request was made. */
-  const playingBefore = useRef<string | undefined>(undefined)
+  useEffect(() => engine.onStatus((status) => store.set({ status })), [])
+  useEffect(() => engine.onState(takeState), [])
 
-  useEffect(() => engine.onStatus(setStatus), [])
-  useEffect(() => engine.onState(setState), [])
-
-  const show = useCallback((text: string, kind: Toast['kind']) => setToast({ id: ++toastId.current, text, kind }), [])
-  const notify = useCallback((text: string) => show(text, 'info'), [show])
-
+  const toast = usePlayerValue((data) => data.toast)
   useEffect(() => {
     if (!toast) return
-    const t = setTimeout(() => setToast(null), toast.kind === 'error' ? 5000 : 2600)
+    const t = setTimeout(() => store.set((now) => (now.toast === toast ? { toast: null } : {})), toast.kind === 'error' ? 5000 : 2600)
     return () => clearTimeout(t)
   }, [toast])
 
-  const run = useCallback(
-    (action: (api: EngineApi) => Promise<unknown>, done?: string) => {
-      action(engine.api).then(
-        () => done && show(done, 'info'),
-        (err: Error) => show(err.message, 'error')
-      )
-    },
-    [show]
-  )
-
-  const play = useCallback(
-    (request: PlayRequest) => {
-      playingBefore.current = stateRef.current?.track?.uri
-      setPending(request.trackUri ?? request.contextUri)
-      engine.api.play(request).catch((err: Error) => {
-        setPending(null)
-        show(err.message, 'error')
-      })
-    },
-    [show]
-  )
-
-  const skipTo = useCallback(
-    (entry: QueueEntry) => {
-      setPending(entry.uri)
-      engine.api.skipTo({ uri: entry.uri, uid: entry.uid, provider: entry.provider }).catch((err: Error) => {
-        setPending((now) => (now === entry.uri ? null : now))
-        show(err.message, 'error')
-      })
-    },
-    [show]
-  )
-
   // The request is no longer pending once Spotify plays it, or after a while in any case.
-  const playingUri = state?.track?.uri
-  const contextUri = state?.contextUri
+  const pending = usePlayerValue((data) => data.pending)
+  const playingUri = usePlayback((state) => state?.track?.uri)
+  const contextUri = usePlayback((state) => state?.contextUri)
   useEffect(() => {
     if (pending === null) return
-    if (pending === playingUri || pending === contextUri) return setPending(null)
+    if (pending === playingUri || pending === contextUri) return store.set({ pending: null })
     const t = setTimeout(() => {
-      setPending(null)
+      store.set({ pending: null })
       // Spotify does not offer the DJ in every player and then ignores the request without a word.
-      if (pending === DJ_URI && stateRef.current?.track?.uri === playingBefore.current) {
-        show('Der DJ ist hier nicht gestartet. Starte ihn am Handy – dann lässt er sich von hier steuern und übernehmen.', 'error')
+      if (pending === DJ_URI && playerNow().state?.track?.uri === playingBeforePending()) {
+        fail('Der DJ ist hier nicht gestartet. Starte ihn am Handy – dann lässt er sich von hier steuern und übernehmen.')
       }
     }, PENDING_TIMEOUT_MS)
     return () => clearTimeout(t)
-  }, [pending, playingUri, contextUri, show])
+  }, [pending, playingUri, contextUri])
 
-  const toggle = useCallback(() => {
-    setState((s) => (s ? { ...s, isPlaying: !s.isPlaying, positionMs: positionAt(s, Date.now()), at: Date.now() } : s))
-    run((api) => api.toggle())
-  }, [run])
-
+  // Runs on a plain timer: it has to pause the music also while the window is in the tray.
+  const sleep = usePlayerValue((data) => data.sleep)
   useEffect(() => {
     if (sleep.kind === 'off') return
     const t = setInterval(() => {
       const now = Date.now()
-      const s = stateRef.current
+      const s = playerNow().state
       const due = sleep.kind === 'at' ? now >= sleep.at : !!s?.track && s.isPlaying && positionAt(s, now) >= s.track.durationMs - 1500
       if (!due) return
       setSleep({ kind: 'off' })
       run((api) => api.pause(), 'Sleep-Timer: Wiedergabe pausiert')
     }, 500)
     return () => clearInterval(t)
-  }, [sleep, run])
+  }, [sleep])
 
-  // Starts with what the last session saw, so the playlists are there before Spotify has answered.
-  const [library, setLibrary] = useState<Loaded<Entity[]>>(() => (rememberedLibrary ? { status: 'ready', data: rememberedLibrary } : { status: 'loading' }))
+  const loggedIn = usePlayerValue((data) => data.status.loggedIn)
   const [libraryAsked, setLibraryAsked] = useState(0)
   const reloadLibrary = useCallback(() => {
-    setLibrary((old) => (old.status === 'error' ? { status: 'loading' } : old))
+    store.set((now) => (now.library.status === 'error' ? { library: { status: 'loading' } } : {}))
     setLibraryAsked((n) => n + 1)
   }, [])
   useEffect(() => {
-    if (status.loggedIn === null) return
-    if (!status.loggedIn) {
+    if (loggedIn === null) return
+    if (!loggedIn) {
       rememberLibrary(null)
-      setLibrary({ status: 'loading' })
+      store.set({ library: { status: 'loading' } })
       return
     }
     let stale = false
@@ -158,12 +80,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           rememberLibrary(data)
           const fresh = JSON.stringify(data)
           // An unchanged library keeps its object, so nothing that shows it has to render again.
-          setLibrary((old) => (old.status === 'ready' && JSON.stringify(old.data) === fresh ? old : { status: 'ready', data }))
+          store.set(({ library }) => (library.status === 'ready' && JSON.stringify(library.data) === fresh ? {} : { library: { status: 'ready', data } }))
         },
         (err: Error) => {
           if (stale) return
           if (attempt < LIBRARY_RETRIES) retry = setTimeout(() => load(attempt + 1), 2000 * (attempt + 1))
-          else setLibrary((old) => (old.status === 'ready' ? old : { status: 'error', message: err.message, retry: reloadLibrary }))
+          else store.set(({ library }) => (library.status === 'ready' ? {} : { library: { status: 'error', message: err.message, retry: reloadLibrary } }))
         }
       )
     }
@@ -172,28 +94,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       stale = true
       clearTimeout(retry)
     }
-  }, [status.loggedIn, libraryAsked, reloadLibrary])
+  }, [loggedIn, libraryAsked, reloadLibrary])
 
-  const value = useMemo(
-    () => ({ status, state, api: engine.api, run, play, skipTo, pending, toggle, toast, notify, sleep, setSleep, library }),
-    [status, state, run, play, skipTo, pending, toggle, toast, notify, sleep, library]
-  )
-  return <Context.Provider value={value}>{children}</Context.Provider>
-}
-
-export function usePlayer(): PlayerContext {
-  const value = useContext(Context)
-  if (!value) throw new Error('usePlayer outside PlayerProvider')
-  return value
-}
-
-/** Current playback position, re-evaluated a few times per second while playing. */
-export function usePosition(state: PlayerState | null, intervalMs = 250): number {
-  const [, tick] = useState(0)
-  useEffect(() => {
-    if (!state?.isPlaying) return
-    const t = setInterval(() => tick((n) => n + 1), intervalMs)
-    return () => clearInterval(t)
-  }, [state?.isPlaying, intervalMs])
-  return state ? positionAt(state, Date.now()) : 0
+  return children
 }

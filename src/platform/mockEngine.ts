@@ -46,6 +46,11 @@ const tracks: Track[] = TITLES.map(([name, artists], i) => ({
 }))
 
 const entity = (kind: Entity['kind'], i: number, name: string, subtitle: string): Entity => ({ uri: `spotify:${kind}:mock${i}`, kind, name, subtitle, image: cover(i + 2) })
+const PARAMS = new URLSearchParams(location.search)
+/** `?many` fills the library, for looking at long menus; `?many=1500` says with how much. */
+const MANY = PARAMS.has('many') ? Number(PARAMS.get('many')) || 40 : 0
+/** `?tracks=1000` makes every list that long, for seeing how a long one holds up. */
+const LIST_TOTAL = Number(PARAMS.get('tracks')) || 40
 const library: Entity[] = [
   { uri: 'spotify:collection:tracks', kind: 'collection', name: 'Lieblingssongs', subtitle: '412 Songs', image: cover(3) },
   { uri: DJ_URI, kind: 'playlist', name: 'DJ', subtitle: 'Spotify', image: cover(5), editable: false },
@@ -55,13 +60,11 @@ const library: Entity[] = [
   entity('album', 0, 'Album 1', 'Nova Lane'),
   entity('artist', 1, 'The Quiet Hours', 'Künstler'),
   entity('playlist', 3, 'Eine Playlist mit einem wirklich sehr langen Namen', 'Du'),
-  // `?many` fills the library, for looking at long menus.
-  ...(new URLSearchParams(location.search).has('many') ? Array.from({ length: 40 }, (_, i) => entity('playlist', 10 + i, `Mix ${i + 1}`, 'Du')) : [])
+  ...Array.from({ length: MANY }, (_, i) => entity('playlist', 10 + i, `Mix ${i + 1}`, 'Du'))
 ]
 
-const LIST_TOTAL = 40
-/** How many entries of a list one stretch stands for; it shows ten tracks of them. */
-const STRETCH = 12
+/** How many entries of a list one stretch stands for; all but two of them are tracks that can be shown. */
+const STRETCH = PARAMS.has('tracks') ? 100 : 12
 
 const list = (uri: string, kind: TrackList['kind'], name: string, subtitle: string): TrackList => ({
   uri,
@@ -102,12 +105,18 @@ export function createMockEngine(): Engine {
   }
   const status: EngineStatus = { loggedIn: !params.has('login'), ready: true, blocked: params.has('blocked') }
   const stateHandlers = new Set<(s: PlayerState) => void>()
+  // The real engine's state crosses from one window to the other, so every announcement is made of
+  // new objects all the way down. A copy does the same here; handing out the same objects would make
+  // the UI look better at telling what changed than it is.
+  const announce = (): void => stateHandlers.forEach((h) => h(structuredClone(state)))
   const set = (patch: Partial<PlayerState>): void => {
     const now = Date.now()
     const positionMs = state.isPlaying ? state.positionMs + (now - state.at) : state.positionMs
     state = { ...state, positionMs, at: now, ...patch }
-    stateHandlers.forEach((h) => h(state))
+    announce()
   }
+  // Like the real engine: once a second while something plays, changed or not.
+  setInterval(() => state.isPlaying && set({}), 1000)
   const likes = new Set([tracks[1].uri])
   /** Tracks per playlist. */
   const held: Record<string, Set<string>> = { 'spotify:playlist:mock1': new Set([tracks[0].uri]) }
@@ -129,7 +138,10 @@ export function createMockEngine(): Engine {
     moreTracks: (_uri, offset) => {
       const covered = Math.max(0, Math.min(STRETCH, LIST_TOTAL - offset))
       // Named after where they are in the list, so that a track shown twice or left out is plain to see.
-      const shown = tracks.slice(0, Math.max(0, covered - 2)).map((t, i) => ({ ...t, name: `${t.name} (${offset + i + 1})`, uid: `entry${offset + i}` }))
+      const shown = Array.from({ length: Math.max(0, covered - 2) }, (_, i) => {
+        const t = tracks[(offset + i) % tracks.length]
+        return { ...t, name: `${t.name} (${offset + i + 1})`, uid: `entry${offset + i}` }
+      })
       return later({ tracks: shown, covered })
     },
     artist: (uri) => later<ArtistPage>({ uri, name: 'Nova Lane', image: cover(4), topTracks: tracks.slice(0, 5), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, String(2022 + i))) }),
@@ -175,7 +187,7 @@ export function createMockEngine(): Engine {
     api,
     onState(handler) {
       stateHandlers.add(handler)
-      setTimeout(() => handler(state), 0)
+      setTimeout(() => handler(structuredClone(state)), 0)
       return () => stateHandlers.delete(handler)
     },
     onStatus(handler) {

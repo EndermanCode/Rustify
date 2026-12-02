@@ -10,6 +10,8 @@ export interface Track {
   album: string
   albumUri?: string
   cover: string | null
+  /** A small version of the cover, for rows; missing where Spotify offered none. */
+  thumb?: string
   durationMs: number
   /** In the queue: put there by the user, not by the list that is playing. */
   queued?: boolean
@@ -78,6 +80,8 @@ export interface Entity {
   name: string
   subtitle: string
   image: string | null
+  /** A small version of the picture, for rows; missing where Spotify offered none. */
+  thumb?: string
   /** For playlists: whether the user may add and remove tracks. Undefined when Spotify did not say. */
   editable?: boolean
 }

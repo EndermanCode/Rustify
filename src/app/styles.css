@@ -864,10 +864,32 @@ img {
   transition: background-color 0.2s;
 }
 
-.tracks > li,
-.cards > li {
+/* Only the rows a window shows at first arrive with a movement. A long list animating every one of its
+   rows, and each lot loaded later, would be a great deal of work for something nobody sees. */
+.tracks > li[data-in],
+.cards > li[data-in] {
   animation: item-in 0.5s var(--ease) backwards;
   animation-delay: calc(var(--i, 14) * 26ms);
+}
+
+/* Rows that are scrolled out of view are neither laid out nor painted; they only keep their height.
+   Not for the cards: it would cut off the shadow under their pictures. */
+.tracks > li,
+.sidebar-list > li {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 52px;
+}
+
+.sidebar-list > li {
+  contain-intrinsic-block-size: auto 46px;
+}
+
+/* Marks where the next lot of a long row of cards is put up; takes no room. */
+.cards > .cards-more {
+  grid-column: 1 / -1;
+  height: 1px;
+  margin-bottom: -1px;
+  pointer-events: none;
 }
 
 .track.is-playing {

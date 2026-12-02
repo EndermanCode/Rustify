@@ -4,6 +4,7 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { NoteIcon } from '../components/icons'
 import { useCrossfade } from '../presence'
+import { everyVisible } from '../visible'
 import { LAMPS } from './lights'
 import { watchShow } from './show'
 
@@ -83,8 +84,8 @@ export function LedBackdrop({ cover, video, moving }: BackdropProps) {
       ctx.drawImage(source, (cols - w) / 2 + dx, (rows - h) / 2 + dy, w, h)
     }
     paint()
-    const timer = setInterval(paint, moving ? MOVING_MS : STILL_MS)
-    return () => clearInterval(timer)
+    // Painted only while the window is drawn; a wall nobody sees needs no new picture.
+    return everyVisible(moving ? MOVING_MS : STILL_MS, paint)
   }, [moving, video])
 
   useEffect(() => {
