@@ -33,6 +33,42 @@ export const session = {
   actionHandlers: {} as Record<string, MediaSessionActionHandler | null>
 }
 
+/** When the app was started, by the clock both windows share. The shell writes it in; without it, now will do. */
+const STARTED_TEXT = '__RUSTIFY_STARTED__'
+const STARTED = /^\d+$/.test(STARTED_TEXT) ? Number(STARTED_TEXT) : Date.now()
+const scriptStarted = Date.now()
+
+/**
+ * How many milliseconds after the start of the app each step of getting ready was first seen. Written
+ * to the log once the player is ready, so that a change to the start can be judged by numbers.
+ */
+export const reached: Record<string, number> = {}
+export const sinceStart = (): number => Date.now() - STARTED
+function reach(step: string): void {
+  reached[step] ??= sinceStart()
+}
+
+/** While the page is this young, what it has not shown yet is waited for instead of given up on. */
+const BOOT_MS = 20_000
+const has = {
+  gql: (): boolean => !!session.gqlHeaders,
+  sp: (): boolean => !!session.spHeaders,
+  player: (): boolean => !!(session.spHeaders && session.spclient && session.deviceId),
+  state: (): boolean => has.player() && !!session.cluster
+}
+
+/**
+ * Resolves once the page has shown what is needed to ask it something: its headers for lists (`gql`),
+ * for lyrics and the like (`sp`), everything a player command takes (`player`), or that and what is
+ * playing (`state`), by which a command decides what to do. Right after a start
+ * that takes the page a few seconds. Asking earlier used to fail, or sent the page somewhere else in
+ * the middle of loading, which only made it slower; now the question waits. Says whether it is there.
+ */
+export async function sessionReady(kind: keyof typeof has): Promise<boolean> {
+  while (!has[kind]() && Date.now() - scriptStarted < BOOT_MS) await new Promise((r) => setTimeout(r, 50))
+  return has[kind]()
+}
+
 type Waiter = { op: string; matches?(variables: Json): boolean; resolve(data: Json): void }
 const waiters = new Set<Waiter>()
 const listeners = { cluster: () => {}, status: () => {}, licence: () => {}, media: () => {} }
@@ -85,6 +121,7 @@ function setCluster(cluster: Json): void {
   if (!cluster?.player_state) return
   session.cluster = cluster
   session.clusterUpdates++
+  reach('state')
   listeners.cluster()
 }
 
@@ -101,13 +138,17 @@ function observe(url: URL, headers: Record<string, string>, body: string | null,
   if (host === 'open.spotify.com' && path.startsWith('/api/token')) {
     answer.then(async (res) => {
       const json = await res.clone().json()
+      reach('token')
       setLoggedIn(json?.isAnonymous === false)
     }).catch(() => {})
     return
   }
 
   if (host === 'api-partner.spotify.com' && path.includes('pathfinder')) {
-    if (headers.authorization) session.gqlHeaders = headers
+    if (headers.authorization) {
+      session.gqlHeaders = headers
+      reach('listHeaders')
+    }
     let parsed: Json = null
     try {
       parsed = body ? JSON.parse(body) : null
@@ -148,7 +189,10 @@ function observe(url: URL, headers: Record<string, string>, body: string | null,
 
   if (host.endsWith('spclient.spotify.com') || host === 'spclient.wg.spotify.com') {
     // Note: guests also send a token here, so this says nothing about being logged in.
-    if (headers.authorization) session.spHeaders = headers
+    if (headers.authorization) {
+      session.spHeaders = headers
+      reach('playerHeaders')
+    }
     if (path.includes('/connect-state/') || path.includes('/track-playback/')) {
       if (host !== 'spclient.wg.spotify.com') session.spclient = url.origin
       const ids = /\/from\/([0-9a-f]{40})\/to\//.exec(path)
@@ -161,6 +205,7 @@ function observe(url: URL, headers: Record<string, string>, body: string | null,
           /* not JSON */
         }
       }
+      if (session.deviceId) reach('device')
       if (path.includes('/player/command/') && body) {
         try {
           session.lastPageCommand = JSON.parse(body)?.command
@@ -225,6 +270,7 @@ export function forgetStored(keys: string[]): void {
 }
 
 export function installHooks(): void {
+  reach('script')
   restoreTemplates()
   const original = window.fetch
   window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {

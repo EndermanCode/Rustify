@@ -4,38 +4,25 @@
 
 import { createKeeper } from '../core/keep'
 import type { Entity, TrackList } from '../core/protocol'
+import { forgetAccount, keptAs, save } from '../platform/kept'
 
-const LIBRARY_KEY = 'reskin.library'
-const VIEWS_KEY = 'reskin.views'
 /** How many views (lists and artists) are kept across sessions, and how large they may be together. */
 const VIEWS_STORED = 8
 const VIEWS_STORED_CHARS = 600_000
 
-function read<T>(key: string, fits: (stored: unknown) => stored is T): T | null {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(key) ?? 'null')
-    return fits(stored) ? stored : null
-  } catch {
-    return null
-  }
-}
-
+const keptLibrary = keptAs('library')
 /** The library as it was when the app last ran with someone logged in; null if nobody was. */
-export const rememberedLibrary: Entity[] | null = read(LIBRARY_KEY, (stored): stored is Entity[] => Array.isArray(stored))
+export const rememberedLibrary: Entity[] | null = Array.isArray(keptLibrary) ? (keptLibrary as Entity[]) : null
 
 /** Null forgets the library and everything else kept of the account, for when the user logs out. */
 export function rememberLibrary(items: Entity[] | null): void {
-  try {
-    if (items) localStorage.setItem(LIBRARY_KEY, JSON.stringify(items))
-    else {
-      localStorage.removeItem(LIBRARY_KEY)
-      localStorage.removeItem(VIEWS_KEY)
-      views.clear()
-      small.clear()
-      opened.clear()
-    }
-  } catch {
-    // Without storage the next start simply loads as before.
+  if (items) save('library', items)
+  else {
+    forgetAccount()
+    clearTimeout(storing)
+    views.clear()
+    small.clear()
+    opened.clear()
   }
 }
 
@@ -56,21 +43,16 @@ function storeViews(): void {
   clearTimeout(storing)
   storing = setTimeout(() => {
     let entries = [...opened].slice(-VIEWS_STORED)
-    let text = JSON.stringify(entries)
-    // Rather fewer views than none: a very long album must not use up what the settings need.
-    while (text.length > VIEWS_STORED_CHARS && entries.length > 1) {
-      entries = entries.slice(1)
-      text = JSON.stringify(entries)
-    }
-    try {
-      if (text.length <= VIEWS_STORED_CHARS) localStorage.setItem(VIEWS_KEY, text)
-    } catch {
-      // Storage is full, most likely from a large background picture; then nothing is kept.
-    }
+    // Rather fewer views than none: one very long list must not make every start read megabytes.
+    while (JSON.stringify(entries).length > VIEWS_STORED_CHARS && entries.length > 1) entries = entries.slice(1)
+    if (JSON.stringify(entries).length <= VIEWS_STORED_CHARS) save('views', entries)
   }, 1500)
 }
 
-for (const [key, data] of read(VIEWS_KEY, (stored): stored is [string, unknown][] => Array.isArray(stored)) ?? []) {
+const keptViews = keptAs('views')
+for (const entry of Array.isArray(keptViews) ? keptViews : []) {
+  if (!Array.isArray(entry)) continue
+  const [key, data] = entry as [unknown, unknown]
   if (typeof key !== 'string' || !data || typeof data !== 'object') continue
   opened.set(key, data)
   // Received at an unknown time: shown at once, and looked up again.

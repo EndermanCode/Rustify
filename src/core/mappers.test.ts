@@ -17,18 +17,33 @@ const gqlTrack = (id: string, extra: object = {}) => ({
 })
 
 describe('trackFromGql', () => {
-  it('maps a search track and prefers a mid-sized cover', () => {
+  it('maps a search track, with a mid-sized cover and a small one for rows', () => {
     expect(trackFromGql(gqlTrack('t1'))).toEqual({
       uri: 'spotify:track:t1',
       uid: undefined,
       name: 'Song t1',
       artists: 'One, Two',
       artistUri: 'spotify:artist:a1',
+      artistList: [{ name: 'One', uri: 'spotify:artist:a1' }, { name: 'Two' }],
       album: 'Album',
       albumUri: 'spotify:album:al1',
       cover: 'mid',
+      thumb: 'small',
       durationMs: 200_000
     })
+  })
+
+  it('names no artists one by one where none of them has a page', () => {
+    const t = trackFromGql(gqlTrack('t1', { artists: { items: [{ profile: { name: 'One' } }] } }))!
+    expect(t.artists).toBe('One')
+    expect('artistList' in t).toBe(false)
+  })
+
+  it('offers no small cover where there is only one picture, or none', () => {
+    const single = trackFromGql(gqlTrack('t1', { albumOfTrack: { name: 'Album', coverArt: { sources: [{ url: 'only' }] } } }))!
+    expect(single.cover).toBe('only')
+    expect('thumb' in single).toBe(false)
+    expect('thumb' in trackFromGql({ uri: 'spotify:track:t2', name: 'X' }, { cover: 'c' })!).toBe(false)
   })
 
   it('reads the playlist duration field and falls back to the given album', () => {
@@ -45,7 +60,7 @@ describe('trackFromGql', () => {
 
 describe('entityFromGql', () => {
   it('maps each kind', () => {
-    expect(entityFromGql({ data: { uri: 'spotify:artist:a', profile: { name: 'Art' }, visuals: { avatarImage: { sources } } } })).toEqual({ uri: 'spotify:artist:a', kind: 'artist', name: 'Art', subtitle: 'Künstler', image: 'mid' })
+    expect(entityFromGql({ data: { uri: 'spotify:artist:a', profile: { name: 'Art' }, visuals: { avatarImage: { sources } } } })).toEqual({ uri: 'spotify:artist:a', kind: 'artist', name: 'Art', subtitle: 'Künstler', image: 'mid', thumb: 'small' })
     expect(entityFromGql({ data: { uri: 'spotify:album:b', name: 'Alb', artists: { items: [{ profile: { name: 'Art' } }] }, coverArt: { sources } } })).toMatchObject({ kind: 'album', subtitle: 'Art' })
     expect(entityFromGql({ data: { uri: 'spotify:playlist:p', name: 'PL', ownerV2: { data: { name: 'Me' } }, images: { items: [{ sources: [{ url: 'only' }] }] } } })).toMatchObject({ kind: 'playlist', subtitle: 'Me', image: 'only' })
     expect(entityFromGql({ data: { uri: 'spotify:collection:tracks', name: 'Liked Songs', count: 12 } })).toMatchObject({ kind: 'collection', subtitle: '12 Songs', image: null })
@@ -149,8 +164,8 @@ describe('trackFromMetadata', () => {
   const gid = '0'.repeat(31) + '1'
   const json = { name: 'Song', duration: 200000, artist: [{ gid, name: 'A' }, { name: 'B' }], album: { gid, name: 'Alb', cover_group: { image: [{ file_id: 'small', width: 64 }, { file_id: 'big', width: 640 }, { width: 300 }] } } }
 
-  it('maps name, artists, album and the largest cover', () => {
-    expect(trackFromMetadata(json, 'spotify:track:x')).toEqual({ uri: 'spotify:track:x', name: 'Song', artists: 'A, B', artistUri: 'spotify:artist:0000000000000000000001', album: 'Alb', albumUri: 'spotify:album:0000000000000000000001', cover: 'https://i.scdn.co/image/big', durationMs: 200000 })
+  it('maps name, artists, album, the largest cover and a small one', () => {
+    expect(trackFromMetadata(json, 'spotify:track:x')).toEqual({ uri: 'spotify:track:x', name: 'Song', artists: 'A, B', artistUri: 'spotify:artist:0000000000000000000001', album: 'Alb', albumUri: 'spotify:album:0000000000000000000001', cover: 'https://i.scdn.co/image/big', thumb: 'https://i.scdn.co/image/small', durationMs: 200000 })
   })
 
   it('copes with missing parts and rejects an answer without a name', () => {
@@ -163,6 +178,7 @@ describe('trackFromMetadata', () => {
     const details = trackFromMetadata(json, 'spotify:track:x')!
     const bare = { uri: 'spotify:track:x', uid: 'u1', name: '', artists: '', album: '', cover: null, durationMs: 218_000 }
     expect(completeTrack(bare, details)).toMatchObject({ uid: 'u1', name: 'Song', artists: 'A, B', cover: 'https://i.scdn.co/image/big', durationMs: 218_000 })
+    expect(completeTrack(bare, details).thumb).toBe('https://i.scdn.co/image/small')
     expect(completeTrack({ ...bare, name: 'Own' }, details).name).toBe('Own')
     expect(completeTrack(bare, undefined)).toBe(bare)
   })
@@ -194,6 +210,18 @@ describe('stateFromCluster', () => {
     expect(s).toMatchObject({ isPlaying: true, shuffle: true, repeat: 'context', contextUri: 'spotify:album:b', activeHere: true, activeDevice: 'Web Player', at: 5 })
     expect(s.volume).toBeCloseTo(0.5, 2)
     expect(s.queue.map((t) => t.uri)).toEqual(['spotify:track:2', 'spotify:track:3'])
+  })
+
+  it('offers the small cover for rows where the state carries one', () => {
+    const withSmall = { ...entry('1'), metadata: { ...entry('1').metadata, image_small_url: 'spotify:image:tiny' } }
+    const s = stateFromCluster(cluster({}, { track: withSmall }), 'me', 5)
+    expect(s.track).toMatchObject({ cover: 'https://i.scdn.co/image/abc', thumb: 'https://i.scdn.co/image/tiny' })
+    // Without one, or with nothing but the small one, there is no second picture to offer.
+    expect('thumb' in s.queue[0]).toBe(false)
+    const onlySmall = { ...entry('1'), metadata: { title: 'T', image_small_url: 'spotify:image:tiny' } }
+    const t = stateFromCluster(cluster({}, { track: onlySmall }), 'me', 5).track!
+    expect(t.cover).toBe('https://i.scdn.co/image/tiny')
+    expect('thumb' in t).toBe(false)
   })
 
   it('keeps what tells one queue entry from another: its place in the list and where it comes from', () => {

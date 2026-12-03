@@ -3,7 +3,7 @@
 // field yields an empty value, never an exception.
 
 import { hexToId } from './ids'
-import { DJ_URI, kindOf, type ArtistPage, type Device, type Entity, type Lyrics, type PlayerState, type SearchResults, type Track, type TrackList } from './protocol'
+import { DJ_URI, kindOf, type Artist, type ArtistPage, type Device, type Entity, type Lyrics, type PlayerState, type SearchResults, type Track, type TrackList } from './protocol'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any
@@ -14,13 +14,36 @@ export function imageUrl(value: unknown): string | null {
   return value.startsWith('spotify:image:') ? 'https://i.scdn.co/image/' + value.slice('spotify:image:'.length) : value
 }
 
-/** Picks a mid-sized image: sharp enough for a card, without loading the largest file. */
-function pickImage(sources: Json): string | null {
+/**
+ * Picks a mid-sized image: sharp enough for a card, without loading the largest file.
+ * @param atLeast the smallest width that will do; the smallest image at least that wide is taken
+ */
+function pickImage(sources: Json, atLeast = 300): string | null {
   if (!Array.isArray(sources) || sources.length === 0) return null
   const sized = sources.filter((s) => s?.url)
   if (sized.length === 0) return null
   const sorted = [...sized].sort((a, b) => (a.width ?? a.maxWidth ?? 0) - (b.width ?? b.maxWidth ?? 0))
-  return (sorted.find((s) => (s.width ?? s.maxWidth ?? 0) >= 300) ?? sorted.at(-1)).url
+  return (sorted.find((s) => (s.width ?? s.maxWidth ?? 0) >= atLeast) ?? sorted.at(-1)).url
+}
+
+/** A row shows its picture at 36 to 48 pixels; this is the least that still looks sharp there. */
+const THUMB_PX = 64
+
+/**
+ * The small version of a picture, for rows of a list: a few kilobytes instead of the tens or hundreds
+ * of the one a card or the stage shows. Nothing where Spotify offers no smaller one than `main`.
+ */
+function thumbOf(sources: Json, main: string | null): { thumb?: string } {
+  const small = pickImage(sources, THUMB_PX)
+  return small && small !== main ? { thumb: small } : {}
+}
+
+/** The artists one by one, for linking each to its page; nothing if none of them has one. */
+function artistList(artists: Json): { artistList?: Artist[] } {
+  const list: Artist[] = (artists?.items ?? [])
+    .filter((a: Json) => a?.profile?.name)
+    .map((a: Json) => ({ name: a.profile.name, ...(typeof a.uri === 'string' ? { uri: a.uri } : {}) }))
+  return list.some((artist) => artist.uri) ? { artistList: list } : {}
 }
 
 const artistNames = (artists: Json): string =>
@@ -32,15 +55,18 @@ const artistNames = (artists: Json): string =>
 export function trackFromGql(data: Json, fallback: { cover?: string | null; album?: string; albumUri?: string } = {}, uid?: string): Track | null {
   if (typeof data?.uri !== 'string' || !data.uri.startsWith('spotify:track:')) return null
   const album = data.albumOfTrack
+  const cover = pickImage(album?.coverArt?.sources)
   return {
     uri: data.uri,
     uid,
     name: data.name ?? '',
     artists: artistNames(data.artists),
     artistUri: data.artists?.items?.[0]?.uri,
+    ...artistList(data.artists),
     album: album?.name ?? fallback.album ?? '',
     albumUri: album?.uri ?? fallback.albumUri,
-    cover: pickImage(album?.coverArt?.sources) ?? fallback.cover ?? null,
+    cover: cover ?? fallback.cover ?? null,
+    ...thumbOf(album?.coverArt?.sources, cover),
     durationMs: data.duration?.totalMilliseconds ?? data.trackDuration?.totalMilliseconds ?? 0
   }
 }
@@ -51,23 +77,28 @@ export function entityFromGql(wrapper: Json): Entity | null {
   if (typeof uri !== 'string') return null
   const kind = kindOf(uri)
   if (kind === 'artist') {
-    return { uri, kind, name: data.profile?.name ?? '', subtitle: 'Künstler', image: pickImage(data.visuals?.avatarImage?.sources) }
+    const image = pickImage(data.visuals?.avatarImage?.sources)
+    return { uri, kind, name: data.profile?.name ?? '', subtitle: 'Künstler', image, ...thumbOf(data.visuals?.avatarImage?.sources, image) }
   }
   if (kind === 'album') {
-    return { uri, kind, name: data.name ?? '', subtitle: artistNames(data.artists) || 'Album', image: pickImage(data.coverArt?.sources) }
+    const image = pickImage(data.coverArt?.sources)
+    return { uri, kind, name: data.name ?? '', subtitle: artistNames(data.artists) || 'Album', image, ...thumbOf(data.coverArt?.sources, image) }
   }
   if (kind === 'playlist') {
+    const image = pickImage(data.images?.items?.[0]?.sources)
     return {
       uri,
       kind,
       name: data.name ?? '',
       subtitle: data.ownerV2?.data?.name ?? 'Playlist',
-      image: pickImage(data.images?.items?.[0]?.sources),
+      image,
+      ...thumbOf(data.images?.items?.[0]?.sources, image),
       editable: canEdit(data)
     }
   }
   if (kind === 'collection') {
-    return { uri, kind, name: data.name ?? 'Lieblingssongs', subtitle: data.count != null ? `${data.count} Songs` : 'Playlist', image: pickImage(data.image?.sources) }
+    const image = pickImage(data.image?.sources)
+    return { uri, kind, name: data.name ?? 'Lieblingssongs', subtitle: data.count != null ? `${data.count} Songs` : 'Playlist', image, ...thumbOf(data.image?.sources, image) }
   }
   return null
 }
@@ -195,6 +226,7 @@ export function trackFromMetadata(json: Json, uri: string): Track | null {
   const artists: Json[] = Array.isArray(json.artist) ? json.artist : []
   const images: Json[] = (json.album?.cover_group?.image ?? []).filter((image: Json) => typeof image?.file_id === 'string')
   const largest = [...images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]
+  const small = [...images].sort((a, b) => (a.width ?? 0) - (b.width ?? 0)).find((image) => (image.width ?? 0) >= THUMB_PX && image !== largest)
   return {
     uri,
     name: json.name,
@@ -203,6 +235,7 @@ export function trackFromMetadata(json: Json, uri: string): Track | null {
     album: json.album?.name ?? '',
     albumUri: uriFromGid('album', json.album?.gid),
     cover: largest ? 'https://i.scdn.co/image/' + largest.file_id : null,
+    ...(small ? { thumb: 'https://i.scdn.co/image/' + small.file_id } : {}),
     durationMs: Number(json.duration) || 0
   }
 }
@@ -218,6 +251,7 @@ export function completeTrack(track: Track, details: Track | undefined): Track {
     album: track.album || details.album,
     albumUri: track.albumUri ?? details.albumUri,
     cover: track.cover ?? details.cover,
+    ...((track.thumb ?? details.thumb) ? { thumb: track.thumb ?? details.thumb } : {}),
     durationMs: track.durationMs || details.durationMs
   }
 }
@@ -225,6 +259,8 @@ export function completeTrack(track: Track, details: Track | undefined): Track {
 function trackFromCluster(entry: Json, fallbackDuration?: unknown): Track | null {
   if (typeof entry?.uri !== 'string' || !entry.uri.startsWith('spotify:track:')) return null
   const meta = entry.metadata ?? {}
+  const cover = imageUrl(meta.image_large_url) ?? imageUrl(meta.image_url) ?? imageUrl(meta.image_small_url)
+  const small = imageUrl(meta.image_small_url)
   return {
     uri: entry.uri,
     uid: entry.uid || undefined,
@@ -233,7 +269,8 @@ function trackFromCluster(entry: Json, fallbackDuration?: unknown): Track | null
     artistUri: meta.artist_uri,
     album: meta.album_title ?? '',
     albumUri: meta.album_uri,
-    cover: imageUrl(meta.image_large_url) ?? imageUrl(meta.image_url) ?? imageUrl(meta.image_small_url),
+    cover,
+    ...(small && small !== cover ? { thumb: small } : {}),
     durationMs: Number(meta.duration ?? fallbackDuration) || 0,
     ...(entry.provider === 'queue' || meta.is_queued === 'true' ? { queued: true } : {}),
     ...(typeof entry.provider === 'string' ? { provider: entry.provider } : {})

@@ -1,3 +1,12 @@
+/* How far the Now Playing sheet has risen, 0..1. It changes on every frame while the sheet moves, and
+   only what lies behind the sheet goes by it. Declared as not passed down, so that setting it there
+   leaves everything inside alone instead of having thousands of rows worked out again per frame. */
+@property --sheet {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
 :root {
   /* Space-separated RGB so it can be used with any alpha: rgb(var(--accent) / 0.4). Overridden per track. */
   --accent: 236 236 244;
@@ -38,7 +47,7 @@
 
   --titlebar: 44px;
   --gap: 12px;
-  --sidebar: 272px;
+  --sidebar: 288px;
   /* The optional panel on the right; these take real sizes only while it is shown. */
   --panel: 0px;
   --panel-gap: 0px;

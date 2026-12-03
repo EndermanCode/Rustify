@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useCrossfade } from '../presence'
 
 interface Props {
@@ -14,6 +14,11 @@ export function Background({ cover, image }: Props) {
   const current = useMemo(() => (src ? { src, kind } : null), [src, kind])
   // The previous layer stays underneath until the new one has faded in.
   const layers = useCrossfade(current, src ? `${kind}:${src}` : null, 1400)
+  // The glass surfaces go by this: over the user's own picture they have to blur what is behind them;
+  // the cover is blurred already, and blurring it again would be work without effect.
+  useEffect(() => {
+    document.documentElement.dataset.bg = image ? 'image' : 'cover'
+  }, [image])
 
   return (
     <div className="background" aria-hidden="true">

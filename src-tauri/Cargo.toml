@@ -8,10 +8,6 @@ edition = "2021"
 [lib]
 name = "rustify_lib"
 
-# The crate in loopback/ shares this one's lock file and build output.
-[workspace]
-members = ["loopback"]
-
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -19,8 +15,13 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# Answers of the engine are passed on as they came, without being taken apart and put together again.
+serde_json = { version = "1", features = ["raw_value"] }
+# Waiting for the engine's answer to a call, for no longer than it should take.
+tokio = { version = "1", features = ["sync", "time"] }
 # Asks GitHub for new releases and downloads the setup.
 ureq = { version = "2", features = ["json", "native-certs"] }
-# Listens to what the computer plays, for the light show.
-rustify-loopback = { path = "loopback" }
+
+# The entry that makes Windows start the app at login.
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"

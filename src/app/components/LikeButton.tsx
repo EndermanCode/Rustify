@@ -1,12 +1,11 @@
 // Adds the track to the liked songs with one click, and shows when it is already there.
 
 import { setLiked, useLiked } from '../likes'
-import { usePlayer } from '../player'
+import { run } from '../player'
 import { CheckCircleIcon, PlusCircleIcon } from './icons'
 
 export function LikeButton({ uri, size = 20 }: { uri: string; size?: number }) {
   const liked = useLiked(uri)
-  const { run } = usePlayer()
   // What the DJ says, for one, cannot be liked.
   if (!uri.startsWith('spotify:track:')) return null
   const label = liked ? 'Aus Lieblingssongs entfernen' : 'Zu Lieblingssongs hinzufügen'

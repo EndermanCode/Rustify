@@ -7,14 +7,26 @@ export interface Track {
   name: string
   artists: string
   artistUri?: string
+  /**
+   * The artists one by one, each with its page where Spotify named it; `artists` is their names
+   * joined. Missing where only the joined names are known, as for what another device plays.
+   */
+  artistList?: Artist[]
   album: string
   albumUri?: string
   cover: string | null
+  /** A small version of the cover, for rows; missing where Spotify offered none. */
+  thumb?: string
   durationMs: number
   /** In the queue: put there by the user, not by the list that is playing. */
   queued?: boolean
   /** In the queue: where Spotify says the entry comes from ("context", "queue", "autoplay"). */
   provider?: string
+}
+
+export interface Artist {
+  name: string
+  uri?: string
 }
 
 /** What tells one entry of the queue from the others. */
@@ -78,6 +90,8 @@ export interface Entity {
   name: string
   subtitle: string
   image: string | null
+  /** A small version of the picture, for rows; missing where Spotify offered none. */
+  thumb?: string
   /** For playlists: whether the user may add and remove tracks. Undefined when Spotify did not say. */
   editable?: boolean
 }
@@ -134,6 +148,29 @@ export interface Lyrics {
   lines: LyricLine[]
 }
 
+/** Someone in a Jam. */
+export interface JamMember {
+  id: string
+  name: string
+  image: string | null
+  /** The one who started the Jam. */
+  host: boolean
+}
+
+/** A Jam: several people listening to one queue together. */
+export interface Jam {
+  id: string
+  /** What invites into it; part of `link`. */
+  token: string
+  /** The link to send to whoever should join. */
+  link: string
+  /** Address of a picture of the invitation that Spotify's apps can scan. */
+  code: string
+  /** This account started it, and ends it for everyone by leaving. */
+  mine: boolean
+  members: JamMember[]
+}
+
 export interface PlayRequest {
   /** Album, playlist, artist or single track to play. */
   contextUri: string
@@ -165,6 +202,8 @@ export interface EngineApi {
   toggle(): Promise<void>
   /** Pauses if something is playing; does nothing otherwise. */
   pause(): Promise<void>
+  /** Starts playback if nothing is playing; does nothing otherwise. */
+  resume(): Promise<void>
   next(): Promise<void>
   previous(): Promise<void>
   seek(ms: number): Promise<void>
@@ -188,6 +227,14 @@ export interface EngineApi {
    * missing from the answer.
    */
   containing(trackUri: string, playlistUris: string[]): Promise<Record<string, boolean>>
+  /** The Jam this account is in, or null if it is in none. */
+  jam(): Promise<Jam | null>
+  /** Starts a Jam; if one is running already, that is the one given. */
+  jamStart(): Promise<Jam>
+  /** Joins the Jam a token invites to. */
+  jamJoin(token: string): Promise<Jam>
+  /** Leaves the Jam; if it is this account's own, that ends it for everyone. */
+  jamLeave(): Promise<void>
   logout(): Promise<void>
 }
 

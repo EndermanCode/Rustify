@@ -1,27 +1,23 @@
 // The browsing views: search, library, track lists (playlist / album / liked songs) and artist pages.
 
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { find } from '../../core/find'
 import { hasMore, withoutEntry, withPage } from '../../core/paging'
 import { DJ_URI, type Track, type TrackList } from '../../core/protocol'
 import { engine } from '../../platform/engine'
-import { NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
+import { CloseIcon, NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
+import { FOCUS_LIST_SEARCH, inFilter, LIBRARY_FILTERS, setLibraryFilter, useLibraryFilter, useSearchText } from '../browse'
 import { cache } from '../cache'
 import { Art, Cards, Empty, Loading, TrackRows } from '../components/lists'
-import { useEngineData, usePlayer } from '../player'
+import { Segmented } from '../components/Segmented'
+import { notify, play, playerNow, toggle, useContextMark, useEngineData, useIsPending, usePlayerValue } from '../player'
 
-/** The search text survives leaving the search view and coming back. */
-let lastSearch = ''
-
+/** What was found for the text in the search field, which is at the top of the sidebar. */
 export function SearchView() {
-  const { play } = usePlayer()
-  const [text, setText] = useState(lastSearch)
-  const [query, setQuery] = useState(lastSearch.trim())
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => inputRef.current?.select(), [])
+  const text = useSearchText()
+  const [query, setQuery] = useState(text.trim())
   // Search as you type, but only once typing pauses.
   useEffect(() => {
-    lastSearch = text
     const t = setTimeout(() => setQuery(text.trim()), 400)
     return () => clearTimeout(t)
   }, [text])
@@ -30,13 +26,9 @@ export function SearchView() {
 
   return (
     <div className="view">
-      <label className="search-input">
-        <SearchIcon size={20} />
-        <input ref={inputRef} value={text} placeholder="Songs, Künstler, Alben und Playlists" spellCheck={false} onChange={(e) => setText(e.target.value)} />
-      </label>
       {!query ? (
         <Empty icon={<SearchIcon size={30} />} title="Wonach möchtest du suchen?">
-          Songs, Künstler, Alben und Playlists – tippe einfach los.
+          Songs, Künstler, Alben und Playlists – tippe links oben einfach los.
         </Empty>
       ) : result.status !== 'ready' ? (
         <Loading result={result} shape="tracks" />
@@ -46,6 +38,7 @@ export function SearchView() {
         </Empty>
       ) : (
         <>
+          <h1 className="view-title">Ergebnisse für „{query}“</h1>
           {result.data.tracks.length > 0 && (
             <section>
               <h2>Songs</h2>
@@ -68,24 +61,35 @@ export function SearchView() {
 }
 
 export function LibraryView() {
-  const { library: result } = usePlayer()
+  const result = usePlayerValue((data) => data.library)
+  const filter = useLibraryFilter()
+  const shown = useMemo(() => (result.status === 'ready' ? result.data.filter((item) => inFilter(item, filter)) : []), [result, filter])
   return (
     <div className="view">
-      <h1 className="view-title">Bibliothek</h1>
+      <header className="view-bar">
+        <h1 className="view-title">Bibliothek</h1>
+        <Segmented pill label="Teil der Bibliothek" value={filter} options={LIBRARY_FILTERS} onChange={setLibraryFilter} />
+      </header>
       {result.status !== 'ready' ? (
         <Loading result={result} shape="cards" />
       ) : result.data.length === 0 ? (
         <Empty icon={<NoteIcon size={30} />} title="Deine Bibliothek ist leer">
           Was du bei Spotify speicherst, erscheint hier.
         </Empty>
+      ) : shown.length === 0 ? (
+        <Empty icon={<NoteIcon size={30} />} title="Hier ist noch nichts">
+          In diesem Teil deiner Bibliothek hast du noch nichts gespeichert.
+        </Empty>
       ) : (
-        <Cards items={result.data} />
+        // Keyed by the part shown, so that another part starts at its top.
+        <Cards key={filter} items={shown} />
       )}
     </div>
   )
 }
 
-function Header({ image, round, kicker, title, subtitle, onPlay, pending, playing }: { image: string | null; round?: boolean; kicker: string; title: string; subtitle: string; onPlay?(): void; pending?: boolean; playing?: boolean }) {
+/** @param tools stands beside the play button, e.g. the field that searches the list */
+function Header({ image, round, kicker, title, subtitle, onPlay, pending, playing, tools }: { image: string | null; round?: boolean; kicker: string; title: string; subtitle: string; onPlay?(): void; pending?: boolean; playing?: boolean; tools?: ReactNode }) {
   return (
     <header className="view-header">
       <span className={`view-figure${round ? ' is-round' : ''}`}>
@@ -97,20 +101,25 @@ function Header({ image, round, kicker, title, subtitle, onPlay, pending, playin
         <p className="kicker">{kicker}</p>
         <h1>{title}</h1>
         {subtitle && <p className="view-sub">{subtitle}</p>}
-        {onPlay && (
-          <button type="button" className="play-cta" onClick={onPlay}>
-            <span className="play-cta-icon">
-              {pending ? (
-                <span className="spinner" />
-              ) : (
-                <span className="morph" data-on={playing === true}>
-                  <PauseIcon size={18} />
-                  <PlayIcon size={18} />
+        {(onPlay || tools) && (
+          <div className="view-actions">
+            {onPlay && (
+              <button type="button" className="play-cta" onClick={onPlay}>
+                <span className="play-cta-icon">
+                  {pending ? (
+                    <span className="spinner" />
+                  ) : (
+                    <span className="morph" data-on={playing === true}>
+                      <PauseIcon size={18} />
+                      <PlayIcon size={18} />
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-            {playing ? 'Pause' : 'Abspielen'}
-          </button>
+                {playing ? 'Pause' : 'Abspielen'}
+              </button>
+            )}
+            {tools}
+          </div>
         )}
       </div>
     </header>
@@ -125,8 +134,10 @@ const MORE_RETRY_MS = 1500
 /**
  * Loads the rest of a long list stretch by stretch, shortly before its end scrolls into view. What
  * arrives goes to where the list is kept, so it is still there when the list is opened again.
+ * @param all loads every stretch there is, one after the other, without waiting to be scrolled to: a
+ *   search through the list has to look at all of it
  */
-function useMoreTracks(list: TrackList | null): { state: 'idle' | 'loading' | 'done' | 'error'; sentinel: RefObject<HTMLDivElement | null>; retry(): void } {
+function useMoreTracks(list: TrackList | null, all = false): { state: 'idle' | 'loading' | 'done' | 'error'; sentinel: RefObject<HTMLDivElement | null>; retry(): void } {
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
   const sentinel = useRef<HTMLDivElement>(null)
   const failed = useRef(0)
@@ -155,10 +166,15 @@ function useMoreTracks(list: TrackList | null): { state: 'idle' | 'loading' | 'd
   useEffect(() => {
     const el = sentinel.current
     if (!el || !more || state !== 'idle') return
-    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadRef.current(), { rootMargin: '1500px' })
+    // Measured against the scrolling view itself; against the window, the margin would not reach past the view's edge.
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadRef.current(), { root: el.closest('.content-scroll'), rootMargin: '1500px' })
     observer.observe(el)
     return () => observer.disconnect()
   }, [more, state, list?.covered])
+
+  useEffect(() => {
+    if (all && more && state === 'idle') loadRef.current()
+  }, [all, more, state, list?.covered])
 
   return {
     state: more ? state : 'done',
@@ -170,30 +186,85 @@ function useMoreTracks(list: TrackList | null): { state: 'idle' | 'loading' | 'd
   }
 }
 
+/** The field that searches the list being shown. Ctrl+F leads here; Escape empties it, and leaves it once it is empty. */
+function ListSearch({ value, onChange, label }: { value: string; onChange(value: string): void; label: string }) {
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const focus = (): void => {
+      input.current?.focus()
+      input.current?.select()
+    }
+    window.addEventListener(FOCUS_LIST_SEARCH, focus)
+    return () => window.removeEventListener(FOCUS_LIST_SEARCH, focus)
+  }, [])
+
+  return (
+    <label className="search-input list-search">
+      <SearchIcon size={16} />
+      <input
+        ref={input}
+        value={value}
+        placeholder={label}
+        aria-label={label}
+        spellCheck={false}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return
+          // Handled here: it must not also close what is behind the field.
+          e.stopPropagation()
+          if (value) onChange('')
+          else e.currentTarget.blur()
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          className="icon-btn is-small"
+          aria-label="Suche leeren"
+          onClick={() => {
+            onChange('')
+            input.current?.focus()
+          }}
+        >
+          <CloseIcon size={14} />
+        </button>
+      )}
+    </label>
+  )
+}
+
+const NO_TRACKS: Track[] = []
+
 export function ListView({ uri }: { uri: string }) {
-  const { play, pending, api, notify, state, toggle, library } = usePlayer()
   const isAlbum = uri.startsWith('spotify:album:')
   const isDj = uri === DJ_URI
   const result = useEngineData(uri, (api) => (isAlbum ? api.album(uri) : api.playlist(uri)))
   // The DJ is a list Spotify will not describe, and can be started all the same: what the library
   // knows about it is enough for that.
-  const dj = isDj && result.status === 'error' && library.status === 'ready' ? library.data.find((item) => item.uri === uri) : undefined
+  const library = usePlayerValue((data) => (isDj ? data.library : null))
+  const dj = result.status === 'error' && library?.status === 'ready' ? library.data.find((item) => item.uri === uri) : undefined
   const list: TrackList | null =
     result.status === 'ready'
       ? result.data
       : isDj && result.status === 'error'
         ? { uri, contextUri: uri, kind: 'playlist', name: dj?.name || 'DJ', subtitle: dj?.subtitle ?? '', image: dj?.image ?? null, tracks: [], total: 0, covered: 0, editable: false }
         : null
-  const more = useMoreTracks(list)
+  const [query, setQuery] = useState('')
+  const searching = query.trim() !== ''
+  // A search looks through the whole list, so the rest of it is fetched as soon as one is typed.
+  const more = useMoreTracks(list, searching)
+  const tracks = list?.tracks ?? NO_TRACKS
+  const found = useMemo(() => find(tracks, query), [tracks, query])
+  const mark = useContextMark(list?.contextUri ?? null)
+  const pending = useIsPending(list?.contextUri ?? null)
   if (!list) return <div className="view">{result.status !== 'ready' && <Loading result={result} shape="page" />}</div>
-  const tracks = list.tracks
   const liked = list.kind === 'collection'
-  const isCurrent = state?.contextUri === list.contextUri
+  const isCurrent = mark > 0
   // Spotify's own lists that arrive without titles are put together only once they play.
   const live = isDj || (list.kind === 'playlist' && list.editable === false && list.total === 0)
   const canRemove = liked || (list.kind === 'playlist' && list.editable !== false)
   const remove = (track: Track): void => {
-    const done = liked ? api.likedRemove([track.uri]) : api.playlistRemove(list.contextUri, [{ uri: track.uri, uid: track.uid }])
+    const done = liked ? engine.api.likedRemove([track.uri]) : engine.api.playlistRemove(list.contextUri, [{ uri: track.uri, uid: track.uid }])
     done.then(
       () => {
         // The entry disappears at once; Spotify's own list no longer has it either.
@@ -211,24 +282,41 @@ export function ListView({ uri }: { uri: string }) {
         kicker={isDj ? 'DJ' : KICKER[list.kind]}
         title={list.name}
         subtitle={[list.subtitle, live ? '' : `${list.total} Titel`].filter(Boolean).join(' · ')}
-        pending={pending === list.contextUri}
-        playing={isCurrent && state?.isPlaying}
+        pending={pending}
+        playing={mark === 2}
         // The list that is already running is paused and resumed here, not started over.
         onPlay={tracks.length > 0 || live ? () => (isCurrent ? toggle() : play({ contextUri: list.contextUri })) : undefined}
+        tools={tracks.length > 0 && <ListSearch value={query} onChange={setQuery} label={isAlbum ? 'Im Album suchen' : 'In der Playlist suchen'} />}
       />
       {live && tracks.length === 0 && (
         <Empty icon={<NoteIcon size={30} />} title={isDj ? 'Dein DJ legt live auf' : 'Diese Liste entsteht beim Abspielen'}>
           Spotify stellt die Titel erst während der Wiedergabe zusammen.
         </Empty>
       )}
+      {searching && (
+        <p className="view-status list-found" role="status">
+          {more.state === 'loading' && <span className="spinner" />}
+          {more.state === 'loading' || more.state === 'idle'
+            ? `${found.tracks.length} Treffer bisher – der Rest der Liste wird noch durchsucht …`
+            : more.state === 'error'
+              ? `${found.tracks.length} Treffer in dem Teil der Liste, der geladen werden konnte.`
+              : found.tracks.length === 0
+                ? `Nichts gefunden für „${query.trim()}“.`
+                : found.tracks.length === 1
+                  ? 'Ein Treffer'
+                  : `${found.tracks.length} Treffer`}
+        </p>
+      )}
       <TrackRows
-        tracks={tracks}
+        tracks={found.tracks}
+        // Only while searching: otherwise every row is at its own place, and saying so again would cost a list of numbers.
+        places={searching ? found.places : undefined}
         numbered={isAlbum}
         showAlbum={!isAlbum}
         menuExtra={canRemove ? (track) => [{ label: liked ? 'Aus Lieblingssongs entfernen' : 'Aus dieser Playlist entfernen', onSelect: () => remove(track) }] : undefined}
         onPlay={(track, index) => play({ contextUri: list.contextUri, trackUri: track.uri, trackUid: track.uid, index })} />
       <div ref={more.sentinel} className="view-more">
-        {more.state === 'loading' && (
+        {more.state === 'loading' && !searching && (
           <p className="view-status" role="status">
             <span className="spinner" /> Lädt weitere Titel …
           </p>
@@ -247,14 +335,15 @@ export function ListView({ uri }: { uri: string }) {
 }
 
 export function ArtistView({ uri }: { uri: string }) {
-  const { play, pending, state, toggle } = usePlayer()
+  const mark = useContextMark(uri)
+  const pending = useIsPending(uri)
   const result = useEngineData(uri, (api) => api.artist(uri))
   if (result.status !== 'ready') return <div className="view"><Loading result={result} shape="page" /></div>
   const artist = result.data
 
   return (
     <div className="view">
-      <Header image={artist.image} round kicker="Künstler" title={artist.name} subtitle="" pending={pending === artist.uri} playing={state?.contextUri === artist.uri && state.isPlaying} onPlay={() => (state?.contextUri === artist.uri ? toggle() : play({ contextUri: artist.uri }))} />
+      <Header image={artist.image} round kicker="Künstler" title={artist.name} subtitle="" pending={pending} playing={mark === 2} onPlay={() => (playerNow().state?.contextUri === artist.uri ? toggle() : play({ contextUri: artist.uri }))} />
       {artist.topTracks.length > 0 && (
         <section>
           <h2>Beliebt</h2>

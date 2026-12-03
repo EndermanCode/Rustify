@@ -15,18 +15,26 @@ export function routeForUri(uri: string): Route | null {
 
 export const sameRoute = (a: Route, b: Route): boolean => a.view === b.view && ('uri' in a ? a.uri : '') === ('uri' in b ? b.uri : '')
 
+/** How views ask to go somewhere. The same object for as long as the app runs, so asking for it costs nothing. */
 export interface Nav {
-  route: Route
   go(route: Route): void
   /** Opens the page of an album, playlist or artist. */
   open(uri: string): void
 }
 
 export const NavContext = createContext<Nav | null>(null)
+/** Where the browsing part is. Kept apart from `Nav`, so that only what shows the place follows it around. */
+export const RouteContext = createContext<Route | null>(null)
 
 export function useNav(): Nav {
   const value = useContext(NavContext)
   if (!value) throw new Error('useNav outside NavContext')
+  return value
+}
+
+export function useRoute(): Route {
+  const value = useContext(RouteContext)
+  if (!value) throw new Error('useRoute outside RouteContext')
   return value
 }
 
