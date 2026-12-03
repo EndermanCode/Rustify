@@ -2,8 +2,9 @@
 
 import { completeTrack, stateFromCluster } from '../core/mappers'
 import { DJ_URI, EVENTS, type EngineStatus, type PlayerState, type RpcReply, type RpcRequest, type Track } from '../core/protocol'
+import { mergeTraces, socialTraces } from '../core/discover'
 import { api, currentSong } from './api'
-import { installHooks, onChange, pruneElements, session, setLoggedIn } from './net'
+import { installHooks, onChange, pageFetch, pruneElements, session, setLoggedIn } from './net'
 import * as meta from './meta'
 import * as mutations from './mutations'
 import { selftest } from './selftest'
@@ -170,6 +171,25 @@ function start(): void {
       }
     }
     log('probe', out)
+    log('probe social', await social())
+  }
+
+  // Messages and friends are not part of the web player, so the page never shows how they are asked
+  // for. This records what its scripts mention of them, and whether the friends service answers this
+  // session: status codes and names of fields only, nobody's name and nothing anyone wrote.
+  async function social(): Promise<Record<string, unknown>> {
+    const urls = mutations.scriptUrls()
+    const read = await Promise.all(urls.map((url) => mutations.scriptText(url).then(socialTraces, () => null)))
+    const out: Record<string, unknown> = { scripts: urls.length, unread: read.filter((traces) => !traces).length, ...mergeTraces(read.filter((traces) => !!traces)) }
+    try {
+      if (!session.spHeaders) throw new Error('no session')
+      const res = await pageFetch(`${session.spclient ?? 'https://spclient.wg.spotify.com'}/presence-view/v1/buddylist`, { headers: session.spHeaders, signal: AbortSignal.timeout(10_000) })
+      const friends: unknown = res.ok ? (await res.json())?.friends : undefined
+      out.buddylist = { status: res.status, friends: Array.isArray(friends) ? friends.length : null, fields: Array.isArray(friends) ? Object.keys(friends[0] ?? {}) : [] }
+    } catch (err) {
+      out.buddylist = String(err)
+    }
+    return out
   }
 
   // Diagnostics for the licence problem: every track change with how long the track ran, and the running
