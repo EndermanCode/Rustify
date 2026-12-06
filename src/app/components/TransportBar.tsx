@@ -2,7 +2,7 @@
 
 import { useRef } from 'react'
 import { formatTime, nextRepeat } from '../../core/protocol'
-import { playerNow, run, setSleep, toggle, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
+import { playerNow, run, setSleep, setVolume, toggle, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
 import { ComputerIcon, DevicesIcon, JamIcon, MoonIcon, MuteIcon, NextIcon, NoteIcon, PauseIcon, PhoneIcon, PlayIcon, PrevIcon, RepeatIcon, ShuffleIcon, SpeakerIcon, VolumeIcon, VolumeLowIcon } from './icons'
 import { useJam } from '../jam'
 import { LikeButton } from './LikeButton'
@@ -83,7 +83,7 @@ const VOLUME_SEND_MS = 300
 
 export function Volume({ value }: { value: number }) {
   const last = useRef(0)
-  const set = (v: number): void => run((api) => api.setVolume(v))
+  const set = setVolume
   const Icon = value === 0 ? MuteIcon : value < 0.5 ? VolumeLowIcon : VolumeIcon
 
   return (

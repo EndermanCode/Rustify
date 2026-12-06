@@ -16,7 +16,7 @@ import { TitleBar } from './components/TitleBar'
 import { TransportBar } from './components/TransportBar'
 import { REDUCED_MOTION } from './motion'
 import { NavContext, RouteContext, routeForUri, sameRoute, useNav, useRoute, type Nav, type Route } from './nav'
-import { PlayerProvider, playerNow, positionNow, run, toggle, useEngineData, usePlayback, usePlayerValue, useTrack } from './player'
+import { PlayerProvider, playerNow, positionNow, run, setVolume, toggle, useEngineData, usePlayback, usePlayerValue, useTrack } from './player'
 import { usePresence } from './presence'
 import { freshLogin } from './session'
 import { getSettings, useSettings } from './settings'
@@ -366,14 +366,14 @@ function Shell() {
     if (ctrl && e.key === 'ArrowLeft') return done(), run((api) => api.previous())
     if (ctrl && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && state.volume !== null) {
       const volume = Math.min(1, Math.max(0, state.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05)))
-      return done(), run((api) => api.setVolume(volume))
+      return done(), setVolume(volume)
     }
     if (ctrl || e.altKey) return
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const to = Math.min(Math.max(positionNow() + (e.key === 'ArrowRight' ? 5000 : -5000), 0), state.track.durationMs)
       return done(), run((api) => api.seek(to))
     }
-    if (key === 'm' && state.volume !== null) return run((api) => api.setVolume(state.volume === 0 ? 0.6 : 0))
+    if (key === 'm' && state.volume !== null) return setVolume(state.volume === 0 ? 0.6 : 0)
     if (e.code === 'Space' && !target?.closest('button, [role=slider], [role=switch], [role=radio]')) return done(), toggle()
   }
   // The side buttons of a mouse go back and forward, as in a browser.

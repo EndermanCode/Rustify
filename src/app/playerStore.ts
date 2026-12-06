@@ -11,6 +11,7 @@ import { engine } from '../platform/engine'
 import { keptAs, save } from '../platform/kept'
 import { rememberedLibrary } from './cache'
 import type { Loaded } from './data'
+import { getSettings, updateSettings } from './settings'
 import { everyVisible } from './visible'
 
 export type SleepTimer = { kind: 'off' } | { kind: 'at'; at: number } | { kind: 'track' }
@@ -42,7 +43,20 @@ export interface PlayerData {
 }
 
 // Only for someone who was logged in last time; nobody else has anything to be shown.
-const before = rememberedLibrary ? fromRemembered(keptAs('player'), Date.now()) : null
+const remembered = rememberedLibrary ? fromRemembered(keptAs('player'), Date.now()) : null
+
+// How loud this app is, is not something Spotify's player keeps: after every start it is at full
+// volume. So the app keeps it, and gives it back to the player once that is there.
+let wantedVolume: number | null = getSettings().volume
+/** Whether this run of the player still has to be given the volume, has just been, or has it. */
+let volumeGiven: 'due' | 'sent' | 'done' = wantedVolume === null ? 'done' : 'due'
+let volumeSettling: ReturnType<typeof setTimeout> | undefined
+let volumeKeeping: ReturnType<typeof setTimeout> | undefined
+/** After being given the volume, the player may report the old one for this long. */
+const VOLUME_SETTLE_MS = 3000
+const VOLUME_KEEP_AFTER_MS = 400
+
+const before = remembered && wantedVolume !== null ? { ...remembered, volume: wantedVolume } : remembered
 
 export const store = createStore<PlayerData>({
   status: { loggedIn: null, ready: false, blocked: false },
@@ -170,9 +184,78 @@ function keepForNextStart(): void {
   }, wait)
 }
 
+/** Whether the volume in `state` is that of this app, and not of another device that is playing. */
+const ownVolume = (state: PlayerState): boolean => state.activeHere || !state.devices.some((device) => device.active)
+
+function wantVolume(volume: number): void {
+  if (volume === wantedVolume) return
+  wantedVolume = volume
+  // A drag changes it many times a second; what it ends on is what is kept.
+  clearTimeout(volumeKeeping)
+  volumeKeeping = setTimeout(() => updateSettings({ volume }), VOLUME_KEEP_AFTER_MS)
+}
+
+function volumeIsGiven(): void {
+  clearTimeout(volumeSettling)
+  volumeGiven = 'done'
+}
+
+/**
+ * `next` with the volume this app is meant to have, for as long as the player has not taken it on yet.
+ * Afterwards the other way round: what the player reports is what to have next time.
+ */
+function withOwnVolume(next: PlayerState): PlayerState {
+  const own = ownVolume(next)
+  if (volumeGiven === 'done') {
+    if (!own) return next
+    if (next.volume !== null) wantVolume(next.volume)
+    // The player not saying how loud it is, is no reason for the slider to go away.
+    return next.volume === null && wantedVolume !== null ? { ...next, volume: wantedVolume } : next
+  }
+  const wanted = wantedVolume!
+  if (own && next.volume !== null && Math.abs(next.volume - wanted) < 0.005) {
+    volumeIsGiven()
+    return next
+  }
+  // Given even while another device plays: this app is to be as loud as it was once it takes over.
+  if (volumeGiven === 'due') {
+    volumeGiven = 'sent'
+    const settle = (): void => {
+      if (volumeGiven === 'sent') volumeSettling = setTimeout(volumeIsGiven, VOLUME_SETTLE_MS)
+    }
+    engine.api.setVolume(wanted, true).then(settle, volumeIsGiven)
+  }
+  return own ? { ...next, volume: wanted } : next
+}
+
+/** Sets the volume of whatever is playing. */
+export function setVolume(volume: number): void {
+  const state = store.get().state
+  if (!state || ownVolume(state)) {
+    // What the user asks for now counts, not what was kept from last time.
+    volumeIsGiven()
+    wantVolume(volume)
+  }
+  run((api) => api.setVolume(volume))
+}
+
+let boot: string | undefined
+
+/** Takes in how the engine is doing. */
+export function takeStatus(status: EngineStatus): void {
+  // Spotify's page was loaded anew, and its player is at full volume again.
+  if (status.boot && boot && status.boot !== boot && wantedVolume !== null) {
+    clearTimeout(volumeSettling)
+    volumeGiven = 'due'
+  }
+  boot = status.boot ?? boot
+  store.set({ status })
+}
+
 /** Takes in what the engine reports. */
-export function takeState(next: PlayerState): void {
+export function takeState(reported: PlayerState): void {
   clock = Date.now()
+  const next = withOwnVolume(reported)
   store.set((now) => {
     const state = sharedState(now.state, next)
     return { state, upNext: upNextOf(now, state), remembered: false, starting: false }

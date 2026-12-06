@@ -209,7 +209,8 @@ export interface EngineApi {
   seek(ms: number): Promise<void>
   setShuffle(on: boolean): Promise<void>
   setRepeat(mode: RepeatMode): Promise<void>
-  setVolume(volume: number): Promise<void>
+  /** @param here set the volume of this app, whichever device is playing; otherwise that of the playing device */
+  setVolume(volume: number, here?: boolean): Promise<void>
   /** Moves playback from another device into this app. */
   takeOver(): Promise<void>
   /** Moves playback to another of the user's devices. */

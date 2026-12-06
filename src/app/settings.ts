@@ -24,9 +24,11 @@ export interface Settings {
   closeToTray: boolean
   /** Which releases the app offers as updates: only the stable ones, or the dev releases as well. */
   updateChannel: 'stable' | 'dev'
+  /** How loud this app was last, 0 to 1, to be that loud again after a start; null before it is known. */
+  volume: number | null
 }
 
-const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable' }
+const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable', volume: null }
 
 function load(): Settings {
   const kept = keptAs('settings')

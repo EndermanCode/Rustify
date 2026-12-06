@@ -350,6 +350,8 @@ export function stateFromCluster(cluster: Json, ownDevice: string | null, now: n
   const ps = cluster?.player_state ?? {}
   const active: string | null = cluster?.active_device_id || null
   const device = active ? (cluster?.devices?.[active] ?? null) : null
+  // With no device playing, the volume is that of this app: it is what a command would go to.
+  const heard = device ?? (ownDevice ? (cluster?.devices?.[ownDevice] ?? null) : null)
   // After the app was closed mid-track, Spotify keeps saying "playing" for a device that is gone.
   const isPlaying = ps.is_playing === true && ps.is_paused !== true && hasLiveDevice(cluster, ownDevice)
   // The position is valid at the server's `timestamp`; the server's own clock tells how stale it is,
@@ -365,7 +367,7 @@ export function stateFromCluster(cluster: Json, ownDevice: string | null, now: n
     at: now,
     shuffle: options.shuffling_context === true,
     repeat: options.repeating_track ? 'track' : options.repeating_context ? 'context' : 'off',
-    volume: typeof device?.volume === 'number' ? Math.min(1, device.volume / 65535) : null,
+    volume: typeof heard?.volume === 'number' ? Math.min(1, heard.volume / 65535) : null,
     queue: ((ps.next_tracks ?? []) as Json[]).map((entry) => trackFromCluster(entry)).filter(notNull).slice(0, MAX_QUEUE),
     contextUri: ps.context_uri || null,
     djSpeaking,

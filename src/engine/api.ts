@@ -529,9 +529,9 @@ export const api: EngineApi = {
   setRepeat: (mode: RepeatMode) =>
     command({ endpoint: 'set_options', repeating_context: mode !== 'off', repeating_track: mode === 'track' }),
 
-  async setVolume(volume) {
+  async setVolume(volume, here) {
     const clamped = Math.min(1, Math.max(0, volume))
-    await connect('connect/volume', 'PUT', { volume: Math.round(clamped * 65535) })
+    await connect('connect/volume', 'PUT', { volume: Math.round(clamped * 65535) }, here ? HERE : undefined)
   },
 
   takeOver: () => connect('connect/transfer', 'POST', { transfer_options: { restore_paused: 'restore' } }, HERE),

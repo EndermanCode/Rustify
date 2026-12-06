@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { DJ_URI, positionAt } from '../core/protocol'
 import { engine } from '../platform/engine'
 import { rememberLibrary } from './cache'
-import { fail, forgetRemembered, playerNow, playingBeforePending, run, setSleep, store, takeState, usePlayback, usePlayerValue } from './playerStore'
+import { fail, forgetRemembered, playerNow, playingBeforePending, run, setSleep, store, takeState, takeStatus, usePlayback, usePlayerValue } from './playerStore'
 
 export { useEngineData, type Loaded } from './data'
 export * from './playerStore'
@@ -15,7 +15,7 @@ const PENDING_TIMEOUT_MS = 8000
 const LIBRARY_RETRIES = 3
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
-  useEffect(() => engine.onStatus((status) => store.set({ status })), [])
+  useEffect(() => engine.onStatus(takeStatus), [])
   useEffect(() => engine.onState(takeState), [])
 
   const toast = usePlayerValue((data) => data.toast)
