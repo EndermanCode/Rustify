@@ -5,6 +5,7 @@ mod autostart;
 mod hub;
 mod links;
 mod store;
+mod thumbbar;
 mod update;
 
 use std::{
@@ -371,7 +372,7 @@ pub fn run() {
                 .build()?;
             note("engine window");
 
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Rustify")
                 .inner_size(1360.0, 840.0)
                 .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
@@ -384,6 +385,7 @@ pub fn run() {
                 .additional_browser_args(BROWSER_ARGS)
                 .build()?;
             note("main window");
+            thumbbar::install(&main);
 
             build_tray(app.handle())?;
             Ok(())

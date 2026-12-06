@@ -53,6 +53,8 @@ enum Out {
     State(News),
     ToEngine(Call),
     Tooltip(String),
+    /// Whether something is playing, for the button in the taskbar that pauses or plays.
+    Playing(bool),
 }
 
 #[derive(Deserialize)]
@@ -63,6 +65,8 @@ struct StatusLine {
 #[derive(Deserialize)]
 struct StateLine {
     track: Option<TrackLine>,
+    #[serde(default, rename = "isPlaying")]
+    is_playing: bool,
 }
 
 #[derive(Deserialize)]
@@ -99,6 +103,7 @@ struct Core {
     /// Calls made before the engine listened, in the order they were made.
     held: Vec<Call>,
     tooltip: String,
+    playing: bool,
 }
 
 impl Default for Core {
@@ -113,6 +118,7 @@ impl Default for Core {
             waiting: HashMap::new(),
             held: Vec::new(),
             tooltip: String::new(),
+            playing: false,
         }
     }
 }
@@ -164,6 +170,11 @@ impl Core {
         if tooltip != self.tooltip {
             self.tooltip = tooltip.clone();
             out.push(Out::Tooltip(tooltip));
+        }
+        let playing = serde_json::from_str::<StateLine>(json).is_ok_and(|line| line.is_playing);
+        if playing != self.playing {
+            self.playing = playing;
+            out.push(Out::Playing(playing));
         }
         out
     }
@@ -265,6 +276,10 @@ fn carry_out(app: &AppHandle, out: Vec<Out>) {
                 Some(tray) => tray.set_tooltip(Some(text)),
                 None => Ok(()),
             },
+            Out::Playing(playing) => {
+                crate::thumbbar::set_playing(app, playing);
+                Ok(())
+            }
         };
     }
 }
@@ -327,6 +342,7 @@ mod tests {
                 Out::State(_) => "state",
                 Out::ToEngine(_) => "call",
                 Out::Tooltip(_) => "tooltip",
+                Out::Playing(_) => "playing",
             })
             .collect()
     }
@@ -337,7 +353,7 @@ mod tests {
         let out = core.heard_status(STATUS);
         assert_eq!(kinds(&out), ["status"]);
         let out = core.heard_state(STATE);
-        assert_eq!(kinds(&out), ["state", "tooltip"]);
+        assert_eq!(kinds(&out), ["state", "tooltip", "playing"]);
         let Out::State(news) = &out[0] else { panic!() };
         assert_eq!((news.seq, news.data.get()), (2, STATE));
         assert!(core.heard_state(STATE).is_empty());

@@ -2961,6 +2961,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "ureq",
+ "windows",
  "winreg",
 ]
 

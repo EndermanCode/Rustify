@@ -1,5 +1,7 @@
 # Rustify
 
+> **Info:** Dieses Programm ist „vibe coded“ – der Code wurde größtenteils mit Hilfe von KI geschrieben.
+
 Ein eigener Desktop-Player für Spotify, bei dem sich Musikhören wie ein Konzert anfühlt: Now Playing ist eine Bühne mit Leinwand, Setlist und synchronen Lyrics.
 
 Du meldest dich ganz normal mit deinem Spotify-Konto an. Ein Developer-Konto oder eine Client-ID brauchst du nicht.
@@ -15,6 +17,7 @@ Du meldest dich ganz normal mit deinem Spotify-Konto an. Ein Developer-Konto ode
 - **Jam (in Erprobung):** einen Jam starten und per Link oder Spotify-Code dazu einladen, einem Jam per Einladungslink beitreten, sehen, wer dabei ist
 - **Spotify Connect:** Wiedergabe auf ein anderes Gerät legen – oder Handy und Desktop-App von hier aus fernsteuern, samt Titel, Cover, Warteschlange und Lyrics
 - **Mini-Player:** kleines Fenster, das immer im Vordergrund bleibt
+- **Taskleiste:** Zurück, Wiedergabe/Pause und Weiter direkt in der Fenstervorschau, wenn du über das Symbol in der Taskleiste fährst
 - **Im Hintergrund:** Symbol im Infobereich mit Wiedergabe-Befehlen; auf Wunsch läuft die Musik beim Schließen weiter
 - **Mit Windows starten:** auf Wunsch wartet Rustify nach der Anmeldung im Infobereich, und der Player ist sofort da, wenn du das Fenster öffnest
 - **Sleep-Timer:** nach einer festen Zeit oder am Ende des Titels
