@@ -1435,6 +1435,75 @@ button.queue-row:active {
   box-shadow: var(--edge);
 }
 
+/* ---------- The liked songs of an artist ---------- */
+
+.artist-liked {
+  display: grid;
+  gap: 10px;
+  animation: item-in 0.5s var(--ease) backwards;
+}
+
+/* A line like a card: the artist's picture with a tick on it, and how many of their songs are liked. */
+.liked-pick {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: min(460px, 100%);
+  padding: 10px 14px 10px 10px;
+  border-radius: var(--radius-lg);
+  background: var(--fill);
+  box-shadow: var(--edge);
+  text-align: left;
+  transition:
+    background-color 0.2s,
+    transform 0.25s var(--ease-spring);
+}
+
+.liked-pick:hover {
+  background: var(--fill-strong);
+}
+
+.liked-pick:active {
+  transform: scale(0.985);
+}
+
+.liked-pick .row-title {
+  font-weight: 600;
+}
+
+.liked-pick .row-text {
+  flex: 1;
+}
+
+.liked-pick-art {
+  position: relative;
+  flex: none;
+}
+
+.liked-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: #0b0b10;
+  box-shadow: 0 0 0 2px rgb(16 16 22 / 0.9);
+}
+
+.liked-pick-chevron {
+  display: grid;
+  color: var(--text-2);
+  transition: rotate 0.3s var(--ease);
+}
+
+.liked-pick-chevron[data-open='true'] {
+  rotate: 180deg;
+}
+
 /* ---------- Dragging in the queue ---------- */
 
 /* The rows are measured against the list while something is dragged over it. */

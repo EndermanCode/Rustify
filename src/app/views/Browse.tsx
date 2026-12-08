@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { find } from '../../core/find'
 import { hasMore, withoutEntry, withPage } from '../../core/paging'
-import { DJ_URI, type Track, type TrackList } from '../../core/protocol'
+import { DJ_URI, type ArtistPage, type Track, type TrackList } from '../../core/protocol'
 import { engine } from '../../platform/engine'
-import { CloseIcon, NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
+import { CheckIcon, ChevronDownIcon, CloseIcon, NoteIcon, PauseIcon, PlayIcon, SearchIcon } from '../components/icons'
 import { FOCUS_LIST_SEARCH, inFilter, LIBRARY_FILTERS, setLibraryFilter, useLibraryFilter, useSearchText } from '../browse'
 import { cache } from '../cache'
-import { Art, Cards, Empty, Loading, TrackRows } from '../components/lists'
+import { Art, Cards, Empty, Loading, Thumb, TrackRows } from '../components/lists'
+import { likedByArtistContext } from '../../core/liked'
+import { useLikedBy } from '../likedSongs'
 import { Segmented } from '../components/Segmented'
 import { notify, play, playerNow, toggle, useContextMark, useEngineData, useIsPending, usePlayerValue } from '../player'
 
@@ -334,6 +336,57 @@ export function ListView({ uri }: { uri: string }) {
   )
 }
 
+/**
+ * The songs of an artist the user has liked: a line saying how many, which opens to show them. Shown
+ * as soon as the first is found while the liked songs are still being looked through.
+ */
+function LikedByArtist({ artist }: { artist: ArtistPage }) {
+  const liked = useLikedBy(artist.uri)
+  const [open, setOpen] = useState(false)
+  if (!liked || liked.tracks.length === 0) return null
+  const { tracks, complete, contextUri } = liked
+  const count = tracks.length === 1 ? '1 Song' : `${tracks.length} Songs`
+  const own = likedByArtistContext(contextUri, artist.uri)
+  const playFrom = (track: Track): void => {
+    // Only the artist's liked songs, from this one on. Where Spotify does not know that list, the liked
+    // songs as a whole play on from it instead.
+    if (!own) return play({ contextUri, trackUri: track.uri, trackUid: track.uid })
+    const before = playerNow().state?.track?.uri
+    play({ contextUri: own, trackUri: track.uri })
+    setTimeout(() => {
+      // Nothing has changed at all: Spotify let the request go. Anything else, whatever was asked for since included, is left alone.
+      const now = playerNow().state?.track?.uri
+      if (now === before && now !== track.uri) play({ contextUri, trackUri: track.uri, trackUid: track.uid })
+    }, LIKED_FALLBACK_MS)
+  }
+  return (
+    <section className="artist-liked">
+      <button type="button" className="liked-pick" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
+        <span className="liked-pick-art">
+          <Thumb src={artist.image} round size={56} />
+          <span className="liked-badge">
+            <CheckIcon size={14} />
+          </span>
+        </span>
+        <span className="row-text">
+          <span className="row-title">Lieblingssongs</span>
+          <span className="row-sub">
+            {complete ? `Du hast ${count} von ${artist.name} geliked` : `${count} von ${artist.name} bisher – suche weiter …`}
+          </span>
+        </span>
+        {!complete && <span className="spinner" role="status" aria-label="Lädt" />}
+        <span className="liked-pick-chevron" data-open={open}>
+          <ChevronDownIcon size={18} />
+        </span>
+      </button>
+      {open && <TrackRows tracks={tracks} onPlay={playFrom} showAlbum />}
+    </section>
+  )
+}
+
+/** How long the artist's own liked list gets to start before the liked songs as a whole are played instead. */
+const LIKED_FALLBACK_MS = 5000
+
 export function ArtistView({ uri }: { uri: string }) {
   const mark = useContextMark(uri)
   const pending = useIsPending(uri)
@@ -344,6 +397,7 @@ export function ArtistView({ uri }: { uri: string }) {
   return (
     <div className="view">
       <Header image={artist.image} round kicker="Künstler" title={artist.name} subtitle="" pending={pending} playing={mark === 2} onPlay={() => (playerNow().state?.contextUri === artist.uri ? toggle() : play({ contextUri: artist.uri }))} />
+      <LikedByArtist artist={artist} />
       {artist.topTracks.length > 0 && (
         <section>
           <h2>Beliebt</h2>
