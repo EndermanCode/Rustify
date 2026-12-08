@@ -16,6 +16,7 @@ import { REDUCED_MOTION, SpringValue } from '../motion'
 import { routeForUri, useNav } from '../nav'
 import { play, run, skipTo, useEngineData, useIsPending, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
 import { useCrossfade } from '../presence'
+import { pressQueueRow, shiftOf, useDropZone } from '../queueDrag'
 import { useSettings } from '../settings'
 import { LedBackdrop, LedPicture } from '../stage/LedWall'
 
@@ -72,10 +73,12 @@ export function LyricsView({ lyrics, none }: { lyrics: Lyrics | null | 'loading'
 }
 
 /**
- * One entry of the queue. A click on one that is still to come jumps ahead to it; `active` marks the
- * track that is playing, which has nowhere to jump to.
+ * One entry of the queue. A click on one that is still to come jumps ahead to it, and it can be dragged
+ * to another place in the queue; `active` marks the track that is playing, which has nowhere to jump to.
+ * @param shift how far it moves aside while something is dragged over the list
+ * @param lifted it is the one being dragged, and only its place is to be seen
  */
-export const QueueRow = memo(function QueueRow({ track, active }: { track: Track; active?: boolean }) {
+export const QueueRow = memo(function QueueRow({ track, active, shift = 0, lifted }: { track: Track; active?: boolean; shift?: number; lifted?: boolean }) {
   const menu = useMenu()
   const trackMenu = useTrackMenu()
   const waiting = useIsPending(active ? null : track.uri)
@@ -90,17 +93,39 @@ export const QueueRow = memo(function QueueRow({ track, active }: { track: Track
     </>
   )
   return (
-    <li className={active ? 'is-active' : undefined} onContextMenu={(e) => menu.openAt(e, trackMenu(track, () => play({ contextUri: track.uri })))}>
+    <li
+      className={`${active ? 'is-active' : ''}${lifted ? ' is-lifted' : ''}` || undefined}
+      style={shift ? { transform: `translate3d(0, ${shift}px, 0)` } : undefined}
+      onContextMenu={(e) => menu.openAt(e, trackMenu(track, () => play({ contextUri: track.uri })))}
+      onPointerDown={active ? undefined : (e) => pressQueueRow(e, track)}
+    >
       {active ? (
         <div className="queue-row">{content}</div>
       ) : (
-        <button type="button" className="queue-row" title="Zu diesem Titel springen" aria-label={`Zu ${track.name} springen`} onClick={() => skipTo(track)}>
+        <button type="button" className="queue-row" title="Zu diesem Titel springen – zum Umsortieren ziehen" aria-label={`Zu ${track.name} springen`} onClick={() => skipTo(track)}>
           {content}
         </button>
       )}
     </li>
   )
 })
+
+/**
+ * What comes next, as a list whose entries can be dragged into another order and into which tracks
+ * can be dragged from elsewhere.
+ * @param scroller selector of what scrolls the list, if not the list itself
+ */
+export function QueueList({ tracks, className, scroller }: { tracks: Track[]; className?: string; scroller?: string }) {
+  const ref = useRef<HTMLUListElement>(null)
+  const view = useDropZone(ref, scroller)
+  return (
+    <ul ref={ref} className={`queue-drop${view ? ` is-arranging is-${view.kind}` : ''}${className ? ` ${className}` : ''}`} style={view?.kind === 'insert' ? { marginBottom: view.rowHeight } : undefined}>
+      {keyed(tracks).map(([key, track], i) => (
+        <QueueRow key={key} track={track} shift={shiftOf(view, i)} lifted={view?.kind === 'move' && view.from === i} />
+      ))}
+    </ul>
+  )
+}
 
 /** The cover with its glow. A new cover fades in over the previous one. */
 export function Cover({ src }: { src: string | null }) {
@@ -157,11 +182,7 @@ function Setlist({ track }: { track: Track }) {
       {next.length > 0 && (
         <>
           <h2>Setlist</h2>
-          <ul className="setlist-scroll">
-            {keyed(next.slice(0, 50)).map(([key, t]) => (
-              <QueueRow key={key} track={t} />
-            ))}
-          </ul>
+          <QueueList tracks={next.slice(0, 50)} className="setlist-scroll" />
         </>
       )}
     </aside>

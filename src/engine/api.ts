@@ -2,7 +2,8 @@
 
 import { canvasRequest, clipUrlIn, retarget } from '../core/canvas'
 import { albumFromGql, artistFromGql, hasLiveDevice, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
-import { kindOf, type EngineApi, type Entity, type PlayRequest, type QueueEntry, type RepeatMode, type TrackList } from '../core/protocol'
+import { isAt, isEntry, rearranged } from '../core/queue'
+import { kindOf, type EngineApi, type Entity, type PlayRequest, type QueueEntry, type QueuePlace, type RepeatMode, type TrackList } from '../core/protocol'
 import * as jams from './jam'
 import * as membership from './membership'
 import * as mutations from './mutations'
@@ -282,6 +283,51 @@ async function jumpTo({ uri, uid, provider }: QueueEntry): Promise<void> {
   throw new Error('Spotify ist nicht zu diesem Titel gesprungen.')
 }
 
+/** How long Spotify gets to show the queue the way it was asked to be. */
+const ARRANGE_TIMEOUT_MS = 5000
+
+/**
+ * Moves an entry of the queue to `place`, the way Spotify's own apps do when an entry is dragged: the
+ * whole list of what comes next is sent back in its new order, together with the revision of the queue
+ * it was made from. Spotify refuses it if the queue has changed in the meantime.
+ */
+async function arrange(entry: QueueEntry, place: QueuePlace): Promise<void> {
+  const ps = session.cluster?.player_state
+  const next: unknown = ps?.next_tracks
+  if (!Array.isArray(next)) throw new Error('Die Warteschlange ist noch nicht da.')
+  if (isAt(next, entry, place)) return
+  const wanted = rearranged(next, entry, place)
+  if (!wanted) throw new Error('Dieser Titel ist nicht mehr in der Warteschlange.')
+  await command({ endpoint: 'set_queue', next_tracks: wanted, prev_tracks: ps.prev_tracks ?? [], queue_revision: ps.queue_revision })
+  for (let waited = 0; waited < ARRANGE_TIMEOUT_MS; waited += JUMP_CHECK_MS) {
+    const now: unknown = session.cluster?.player_state?.next_tracks
+    // Done once it is there, or once it is no longer to come at all because it is playing by now.
+    if (Array.isArray(now) && (isAt(now, entry, place) || !now.some((raw) => isEntry(raw, entry)))) return
+    await sleep(JUMP_CHECK_MS)
+  }
+  throw new Error('Spotify hat die Warteschlange nicht umgestellt.')
+}
+
+const addToQueue = (trackUri: string): Promise<void> =>
+  command({ endpoint: 'add_to_queue', track: { uri: trackUri, metadata: { is_queued: 'true' }, provider: 'queue' } })
+
+/**
+ * Puts a track into the queue at `place`. Spotify only adds to the end of what the user queued, so the
+ * new entry is moved to its place once it shows up in the queue.
+ */
+async function insert(trackUri: string, place?: QueuePlace): Promise<void> {
+  const entries = (): Json[] => (Array.isArray(session.cluster?.player_state?.next_tracks) ? session.cluster.player_state.next_tracks : [])
+  const there = new Set(entries().filter((raw) => raw?.uri === trackUri).map((raw) => raw.uid))
+  await addToQueue(trackUri)
+  if (!place) return
+  for (let waited = 0; waited < ARRANGE_TIMEOUT_MS; waited += JUMP_CHECK_MS) {
+    const added = entries().find((raw) => raw?.uri === trackUri && raw.provider === 'queue' && !there.has(raw.uid))
+    if (added) return arrange({ uri: trackUri, uid: added.uid || undefined, provider: added.provider }, place)
+    await sleep(JUMP_CHECK_MS)
+  }
+  // Spotify took it in without showing where: it stays where adding put it.
+}
+
 async function skip(direction: 'next' | 'previous'): Promise<void> {
   const now = Date.now()
   if (now - lastSkip < SKIP_GAP_MS) return
@@ -465,7 +511,9 @@ export const api: EngineApi = {
 
   play: playPaced,
 
-  queueAdd: (trackUri) => command({ endpoint: 'add_to_queue', track: { uri: trackUri, metadata: { is_queued: 'true' }, provider: 'queue' } }),
+  queueAdd: addToQueue,
+  queueMove: arrange,
+  queueInsert: insert,
 
   async toggle() {
     // The web player ignores a remote "resume" aimed at itself, so its own controls are used while it is

@@ -1,5 +1,9 @@
 // Contract between the UI window and the engine script running inside Spotify's web player.
 
+import type { QueuePlace } from './queue'
+
+export type { QueuePlace }
+
 export interface Track {
   uri: string
   /** Position marker inside a playlist; needed to start playback at exactly this entry. */
@@ -194,6 +198,10 @@ export interface EngineApi {
   clip(trackUri: string): Promise<string | null>
   play(request: PlayRequest): Promise<void>
   queueAdd(trackUri: string): Promise<void>
+  /** Moves an entry of the queue to another place in it. Fails if Spotify does not end up with it there. */
+  queueMove(entry: QueueEntry, place: QueuePlace): Promise<void>
+  /** Puts a track into the queue at that place; without one, where Spotify puts what is added. */
+  queueInsert(trackUri: string, place?: QueuePlace): Promise<void>
   /**
    * Jumps ahead to an entry of the queue, leaving out what is before it. Fails if Spotify does not end
    * up playing that track.

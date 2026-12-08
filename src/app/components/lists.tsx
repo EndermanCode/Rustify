@@ -9,6 +9,7 @@ import { lookUpLiked, setLiked } from '../likes'
 import { cache } from '../cache'
 import { aheadOnHover } from '../data'
 import { notify, play, playerNow, run, toggle, useContextMark, useIsPending, usePlayMark } from '../player'
+import { pressTrackRow } from '../queueDrag'
 import { MoreIcon, NoteIcon, PauseIcon, PlayIcon } from './icons'
 import { useMenu, type MenuItem } from './Menu'
 
@@ -179,6 +180,8 @@ const TrackRow = memo(function TrackRow({ track, index, place, showAlbum, number
       data-in={index < ARRIVING ? '' : undefined}
       onDoubleClick={() => !isCurrent && onPlay(index)}
       onContextMenu={(e) => menu.openAt(e, menuOf(index))}
+      // Dragged onto the queue, the track goes in there.
+      onPointerDown={(e) => pressTrackRow(e, track)}
     >
       <button type="button" className="track-lead" aria-label={isPlaying ? `${track.name} pausieren` : `${track.name} abspielen`} onClick={() => (isCurrent ? toggle() : onPlay(index))} onDoubleClick={(e) => e.stopPropagation()}>
         {numbered ? <span className="track-number">{place + 1}</span> : <Thumb src={smallArt(track.cover, track.thumb)} />}

@@ -5,7 +5,8 @@ import { DJ_URI } from '../../core/protocol'
 import { keyed } from '../../core/share'
 import { useEngineData, usePlayback, usePlayerValue, useTrack } from '../player'
 import type { Settings } from '../settings'
-import { Cover, LyricsView, QueueRow } from './NowPlaying'
+import { useDragging } from '../queueDrag'
+import { Cover, LyricsView, QueueList, QueueRow } from './NowPlaying'
 
 export const PANEL_TITLE: Record<Exclude<Settings['sidePanel'], 'off'>, string> = { queue: 'Warteschlange', lyrics: 'Lyrics', cover: 'Läuft gerade' }
 
@@ -14,21 +15,29 @@ function PanelLyrics({ uri }: { uri: string }) {
   return <LyricsView lyrics={lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} />
 }
 
-function UpNext({ limit }: { limit: number }) {
+function UpNext({ limit, droppable }: { limit: number; droppable?: boolean }) {
   const next = usePlayerValue((data) => data.upNext)
   const dj = usePlayback((state) => state?.contextUri === DJ_URI)
+  const bringing = useDragging() === 'insert'
+  // Where tracks can be dropped, the list is there even while it is empty.
+  const shown = next.length > 0 || (droppable && bringing)
   return (
     <>
       {dj && <p className="queue-note">Der nächste Titel bleibt eine Überraschung.</p>}
-      {next.length > 0 && (
+      {shown && <h2>Als Nächstes</h2>}
+      {droppable ? (
         <>
-          <h2>Als Nächstes</h2>
+          <QueueList tracks={next.slice(0, limit)} scroller=".panel-scroll" />
+          {bringing && next.length === 0 && <p className="queue-hint">Hier ablegen</p>}
+        </>
+      ) : (
+        next.length > 0 && (
           <ul>
             {keyed(next.slice(0, limit)).map(([key, track]) => (
               <QueueRow key={key} track={track} />
             ))}
           </ul>
-        </>
+        )
       )}
     </>
   )
@@ -48,7 +57,7 @@ export function SidePanel({ kind }: { kind: Exclude<Settings['sidePanel'], 'off'
           <ul>
             <QueueRow track={track} active />
           </ul>
-          <UpNext limit={50} />
+          <UpNext limit={50} droppable />
         </div>
       )}
       {kind === 'lyrics' && (

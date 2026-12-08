@@ -4,6 +4,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { positionAt, upcoming, type EngineApi, type EngineStatus, type Entity, type PlayerState, type PlayRequest, type QueueEntry, type Track } from '../core/protocol'
+import { moved, placeAt } from '../core/queue'
 import { fromRemembered, toRemember } from '../core/remember'
 import { sharedState } from '../core/share'
 import { createStore } from '../core/store'
@@ -147,8 +148,9 @@ export function usePositionOf<T>(pick: (positionMs: number) => T): T {
 /** The playback position at this very moment, for acting on it. */
 export const positionNow = (): number => positionBy(Date.now())
 
-function upNextOf(before: PlayerData, state: PlayerState): Track[] {
-  if (before.state && before.state.queue === state.queue && before.state.contextUri === state.contextUri) return before.upNext
+/** @param anew work it out even if the queue is the one it was worked out from */
+function upNextOf(before: PlayerData, state: PlayerState, anew = false): Track[] {
+  if (!anew && before.state && before.state.queue === state.queue && before.state.contextUri === state.contextUri) return before.upNext
   // A track whose title has not arrived yet would be an empty row; it joins the list once it has one.
   const next = upcoming(state).filter((track) => track.name)
   const same = next.length === before.upNext.length && next.every((track, i) => track === before.upNext[i])
@@ -252,13 +254,78 @@ export function takeStatus(status: EngineStatus): void {
   store.set({ status })
 }
 
+// A rearranged queue is shown at once, the way it is meant to be, not after Spotify has confirmed it.
+// Until then, and for a little while after, what Spotify reports may still be the old order: as long as
+// the queue it reports is the one there was before, it is not shown.
+/** Rearrangements sent and not answered yet. */
+let arranging = 0
+/** The queue as Spotify reported it before the first of them, while what is shown is the wished-for one. */
+let arrangedFrom: { queue: Track[] | undefined } | null = null
+let arrangedUntil: ReturnType<typeof setTimeout> | undefined
+/** After Spotify has confirmed, its report of the new order has this long to arrive. */
+const ARRANGED_HOLD_MS = 2000
+
+function stopHolding(): void {
+  clearTimeout(arrangedUntil)
+  arrangedFrom = null
+  store.set((now) => (now.state ? { upNext: upNextOf(now, now.state, true) } : {}))
+}
+
+/** Shows `shown` as what comes next, and holds it until `send` is done and Spotify reports the queue anew. */
+function arrange(shown: Track[], send: (api: EngineApi) => Promise<void>, done?: string): void {
+  arranging++
+  clearTimeout(arrangedUntil)
+  arrangedFrom ??= { queue: store.get().state?.queue }
+  store.set({ upNext: shown })
+  send(engine.api).then(
+    () => {
+      if (--arranging > 0) return
+      if (done) show(done, 'info')
+      arrangedUntil = setTimeout(stopHolding, ARRANGED_HOLD_MS)
+    },
+    (err: Error) => {
+      show(err.message, 'error')
+      if (--arranging === 0) stopHolding()
+    }
+  )
+}
+
+const entryOf = (track: Track): QueueEntry => ({ uri: track.uri, uid: track.uid, provider: track.provider })
+
+/** Moves an entry of what comes next so that it is the one at `to`. */
+export function moveInQueue(track: Track, to: number): void {
+  const shown = store.get().upNext
+  // Looked up again: the queue may have moved on while the entry was being dragged.
+  const from = shown.findIndex((t) => (track.uid ? t.uid === track.uid : t.uri === track.uri))
+  if (from < 0 || from === to) return
+  const place = placeAt(shown.filter((_, i) => i !== from).map(entryOf), to)
+  if (!place) return
+  arrange(moved(shown, from, to), (api) => api.queueMove(entryOf(track), place))
+}
+
+let adding = 0
+
+/** Puts a track into the queue so that it is the one at `at` of what comes next. */
+export function insertIntoQueue(track: Track, at: number): void {
+  const shown = store.get().upNext
+  const place = placeAt(shown.map(entryOf), at) ?? undefined
+  const entry: Track = { ...track, uid: `adding:${++adding}`, queued: true, provider: 'queue' }
+  arrange([...shown.slice(0, at), entry, ...shown.slice(at)], (api) => api.queueInsert(track.uri, place), 'Zur Warteschlange hinzugefügt')
+}
+
 /** Takes in what the engine reports. */
 export function takeState(reported: PlayerState): void {
   clock = Date.now()
   const next = withOwnVolume(reported)
   store.set((now) => {
     const state = sharedState(now.state, next)
-    return { state, upNext: upNextOf(now, state), remembered: false, starting: false }
+    if (arrangedFrom && arranging === 0 && state.queue !== arrangedFrom.queue) {
+      // Spotify reports the queue anew: that is what is shown from now on.
+      clearTimeout(arrangedUntil)
+      arrangedFrom = null
+    }
+    const upNext = arrangedFrom ? now.upNext : upNextOf(now, state)
+    return { state, upNext, remembered: false, starting: false }
   })
   syncTicking()
   keepForNextStart()

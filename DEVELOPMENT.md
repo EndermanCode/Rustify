@@ -13,6 +13,8 @@ Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne
 - Lange Listen laden beim Scrollen nach
 - Geräteauswahl (Spotify Connect), Lautstärke, Zufall, Wiederholen
 - Klick auf einen Titel der Warteschlange springt dorthin. Für Titel der laufenden Liste startet die Engine die Liste an dieser Stelle neu; für eingereihte Titel und fremde Geräte schickt sie „Weiter“ mit dem Ziel-Eintrag. Ob Spotify gefolgt ist, prüft sie am Wiedergabe-Status und meldet es sonst als Fehler
+- Warteschlange per Ziehen umsortieren (Seitenleiste „Warteschlange“ und Setlist auf der Bühne); Titel aus jeder Liste lassen sich in die Warteschlange in der Seitenleiste ziehen, an die Stelle, an der man sie loslässt. Die neue Reihenfolge steht sofort da; die Engine schickt Spotify die ganze Liste in neuer Reihenfolge (`set_queue` mit der `queue_revision`, wie Spotifys eigene Apps) und prüft am Wiedergabe-Status, ob sie übernommen wurde. Ein hineingezogener Titel wird erst eingereiht und dann an seinen Platz geschoben. Gezogen wird mit Pointer-Events (`src/app/queueDrag.ts`), weil die Hülle unter Windows das Drag & Drop des Browsers für Dateien abfängt
+- Auf der Künstlerseite spielt ein Klick auf einen beliebten Titel den Künstler ab diesem Titel, die Liste läuft also weiter
 - Spielt ein anderes Gerät (Handy, Desktop-App), zeigt die App trotzdem Titel, Cover, Warteschlange und Lyrics und steuert es fern
 - Titel per Kontextmenü zu Playlists und Lieblingssongs hinzufügen oder wieder entfernen; ein Häkchen zeigt, wo er schon ist. Plus-Knopf neben dem laufenden Titel für die Lieblingssongs
 - Uhr mit vier Stilen, drei Größen, Sekunden und Datum (Einstellungen → Now Playing)

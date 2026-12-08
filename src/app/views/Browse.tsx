@@ -347,7 +347,8 @@ export function ArtistView({ uri }: { uri: string }) {
       {artist.topTracks.length > 0 && (
         <section>
           <h2>Beliebt</h2>
-          <TrackRows tracks={artist.topTracks} onPlay={(track) => play({ contextUri: track.uri })} showAlbum />
+          {/* Played from the artist, the way Spotify does it: the popular tracks one after the other from the one chosen on. */}
+          <TrackRows tracks={artist.topTracks} onPlay={(track) => play({ contextUri: artist.uri, trackUri: track.uri })} showAlbum />
         </section>
       )}
       {artist.albums.length > 0 && (

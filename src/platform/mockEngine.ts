@@ -1,6 +1,7 @@
 // Stand-in engine with made-up data, used when the UI runs in a plain browser (design work, screenshots).
 
 import { jamCode, jamLink } from '../core/jam'
+import { rearranged } from '../core/queue'
 import { DJ_URI, type ArtistPage, type EngineApi, type EngineStatus, type Entity, type Jam, type PlayerState, type Track, type TrackList } from '../core/protocol'
 import type { Engine } from './engine'
 
@@ -94,7 +95,7 @@ export function createMockEngine(): Engine {
     shuffle: true,
     repeat: 'track',
     volume: 0.64,
-    queue: tracks.slice(1),
+    queue: tracks.slice(1).map((t) => ({ ...t, provider: 'context' })),
     // `?dj` shows the DJ playing, `?dj=talk` the DJ talking between two songs.
     contextUri: params.has('dj') ? DJ_URI : 'spotify:playlist:mock0',
     djSpeaking: params.get('dj') === 'talk',
@@ -131,6 +132,7 @@ export function createMockEngine(): Engine {
     ].slice(0, Math.min(3, Math.floor((Date.now() - jam.since) / 6000) + (jam.mine ? 0 : 1)))
     return { id: jam.id, token: jam.token, link: jamLink(jam.token), code: jamCode(jam.token), mine: jam.mine, members: [{ id: 'me', name: 'Du', image: cover(2), host: jam.mine }, ...others] }
   }
+  let queuedCount = 0
   const likes = new Set([tracks[1].uri])
   /** Tracks per playlist. */
   const held: Record<string, Set<string>> = { 'spotify:playlist:mock1': new Set([tracks[0].uri]) }
@@ -168,7 +170,19 @@ export function createMockEngine(): Engine {
     },
     async queueAdd(uri) {
       const track = tracks.find((t) => t.uri === uri)
-      if (track) set({ queue: [track, ...state.queue] })
+      // Behind what was queued before, in front of the rest of the list, as Spotify does it.
+      const at = state.queue.filter((t) => t.queued).length
+      if (track) set({ queue: [...state.queue.slice(0, at), { ...track, uid: `q${++queuedCount}`, queued: true, provider: 'queue' }, ...state.queue.slice(at)] })
+    },
+    async queueMove(entry, place) {
+      await later(undefined)
+      const queue = rearranged(state.queue, entry, place)
+      if (!queue) throw new Error('Dieser Titel ist nicht mehr in der Warteschlange.')
+      set({ queue: queue.map((t) => (t.provider === 'queue' ? { ...t, queued: true } : t)) })
+    },
+    async queueInsert(uri, place) {
+      await api.queueAdd(uri)
+      if (place) await api.queueMove({ uri, uid: `q${queuedCount}`, provider: 'queue' }, place)
     },
     // `?nojump` makes every jump within the queue fail, the way Spotify not following one would.
     async skipTo(entry) {
