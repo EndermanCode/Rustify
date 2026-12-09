@@ -5,6 +5,7 @@ import { albumFromGql, artistFromGql, hasLiveDevice, libraryFromGql, lyricsFromJ
 import { isAt, isEntry, rearranged } from '../core/queue'
 import { kindOf, type EngineApi, type Entity, type PlayRequest, type QueueEntry, type QueuePlace, type RepeatMode, type TrackList } from '../core/protocol'
 import * as jams from './jam'
+import * as follow from './jamFollow'
 import * as membership from './membership'
 import * as mutations from './mutations'
 import { forgetStored, navigate, nextAnswer, pageFetch, session, sessionReady, songElement } from './net'
@@ -198,7 +199,13 @@ function mediaKey(action: MediaSessionAction, details: Partial<MediaSessionActio
 /** Test hook: which form of "start at this track" the play command uses. */
 export const tuning = { skipTo: 'all' as 'all' | 'uid' | 'uri' | 'index', license: false }
 
-async function sendPlay({ contextUri, trackUri, trackUid, index }: PlayRequest): Promise<void> {
+/** Where to begin, other than at the start and playing. */
+interface Begin {
+  positionMs?: number
+  paused?: boolean
+}
+
+async function sendPlay({ contextUri, trackUri, trackUid, index }: PlayRequest, begin: Begin = {}): Promise<void> {
   const kind = kindOf(contextUri) ?? 'track'
   const skipTo: Json = {}
   const use = (key: string): boolean => tuning.skipTo === 'all' || tuning.skipTo === key
@@ -211,7 +218,13 @@ async function sendPlay({ contextUri, trackUri, trackUid, index }: PlayRequest):
       endpoint: 'play',
       context: { uri: contextUri, url: 'context://' + contextUri, metadata: {} },
       play_origin: { feature_identifier: kind, feature_version: 'reskin', referrer_identifier: kind },
-      options: { skip_to: skipTo, player_options_override: {}, ...(license ? { license } : {}) }
+      options: {
+        skip_to: skipTo,
+        player_options_override: {},
+        ...(begin.positionMs ? { seek_to: Math.round(begin.positionMs) } : {}),
+        ...(begin.paused ? { initially_paused: true } : {}),
+        ...(license ? { license } : {})
+      }
     },
     // Starting something always happens in this app, even if another device was playing.
     HERE
@@ -610,7 +623,10 @@ export const api: EngineApi = {
   jam: jams.jam,
   jamStart: jams.jamStart,
   jamJoin: jams.jamJoin,
-  jamLeave: jams.jamLeave,
+  async jamLeave() {
+    follow.forget()
+    await jams.jamLeave()
+  },
 
   async logout() {
     // The next person to log in must not be shown anything of this one's.
@@ -626,3 +642,31 @@ membership.configure(async (uri, offset) => {
   if (list.uri !== uri) throw new Error('answer for another playlist')
   return { tracks: list.tracks, total: list.total }
 })
+
+/** Where the track playing on this device is; null if this device is not the one playing. */
+function playingHere(): { trackUri: string; positionMs: number; playing: boolean } | null {
+  const ps = session.cluster?.player_state
+  const trackUri: unknown = ps?.track?.uri
+  if (!activeHere() || typeof trackUri !== 'string') return null
+  const element = currentSong()
+  const playing = isPlaying()
+  if (element) return { trackUri, positionMs: element.currentTime * 1000, playing }
+  const stamp = Number(ps.timestamp) || Date.now()
+  const position = Number(ps.position_as_of_timestamp) || 0
+  return { trackUri, positionMs: playing ? position + Math.max(0, Date.now() - stamp) : position, playing }
+}
+
+/** Configures the app to play along with the host when it is a guest in a Jam. */
+export function followJams(log: (message: string, data?: unknown) => void): void {
+  follow.configure(
+    {
+      play: (request, positionMs, paused) => paced(`jam:${request.trackUri}:${Math.round(positionMs / 1000)}`, () => sendPlay(request, { positionMs, paused })),
+      seek: (ms) => api.seek(ms),
+      pause: () => api.pause(),
+      resume: () => api.resume(),
+      here: playingHere,
+      guest: jams.guest
+    },
+    log
+  )
+}

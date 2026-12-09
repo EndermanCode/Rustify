@@ -41,6 +41,17 @@ describe('jamFromJson', () => {
     for (const answer of [null, undefined, {}, 'x', { session_id: 'a' }, { join_session_token: 'b' }, session({ active: false })]) expect(jamFromJson(answer)).toBeNull()
   })
 
+  it('reads an answer written in camelCase the same', () => {
+    const camel = {
+      sessionId: 'abc123',
+      joinSessionToken: 'Tok3nTok3n',
+      isSessionOwner: false,
+      sessionOwnerId: 'anna',
+      sessionMembers: [{ id: 'anna', displayName: 'Anna', imageUrl: 'https://i.scdn.co/image/a' }]
+    }
+    expect(jamFromJson(camel)).toMatchObject({ id: 'abc123', token: 'Tok3nTok3n', mine: false, members: [{ id: 'anna', name: 'Anna', image: 'https://i.scdn.co/image/a', host: true }] })
+  })
+
   it('copes with a session that names no members', () => {
     expect(jamFromJson(session({ session_members: undefined }))?.members).toEqual([])
     expect(jamFromJson(session({ session_members: 'x' }))?.members).toEqual([])

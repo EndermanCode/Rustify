@@ -9,16 +9,19 @@ type Json = any
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 
+/** A field of an answer, which Spotify writes now in snake_case, now in camelCase. */
+const field = (json: Json, snake: string): unknown => json?.[snake] ?? json?.[snake.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())]
+
 /** What stands for a person in a Jam, from an entry of `session_members`. */
 function member(entry: Json, ownerId: string | null): JamMember | null {
   const id = text(entry?.id) ?? text(entry?.username)
   if (!id) return null
-  const image = text(entry?.image_url) ?? text(entry?.large_image_url)
+  const image = text(field(entry, 'image_url')) ?? text(field(entry, 'large_image_url'))
   return {
     id,
-    name: text(entry?.display_name) ?? text(entry?.username) ?? id,
+    name: text(field(entry, 'display_name')) ?? text(entry?.username) ?? id,
     image: image && image.startsWith('https://') ? image : null,
-    host: entry?.is_session_owner === true || (ownerId !== null && (entry?.id === ownerId || entry?.username === ownerId))
+    host: field(entry, 'is_session_owner') === true || (ownerId !== null && (entry?.id === ownerId || entry?.username === ownerId))
   }
 }
 
@@ -31,12 +34,13 @@ export const jamCode = (token: string): string => `https://scannables.scdn.co/ur
  * that has ended.
  */
 export function jamFromJson(json: Json): Jam | null {
-  const id = text(json?.session_id)
-  const token = text(json?.join_session_token)
+  const id = text(field(json, 'session_id'))
+  const token = text(field(json, 'join_session_token'))
   if (!id || !token || json?.active === false) return null
-  const ownerId = text(json?.session_owner_id)
-  const members: JamMember[] = (Array.isArray(json?.session_members) ? json.session_members : []).map((entry: Json) => member(entry, ownerId)).filter((m: JamMember | null): m is JamMember => m !== null)
-  return { id, token, link: jamLink(token), code: jamCode(token), mine: json?.is_session_owner === true, members }
+  const ownerId = text(field(json, 'session_owner_id'))
+  const listed = field(json, 'session_members')
+  const members: JamMember[] = (Array.isArray(listed) ? listed : []).map((entry: Json) => member(entry, ownerId)).filter((m: JamMember | null): m is JamMember => m !== null)
+  return { id, token, link: jamLink(token), code: jamCode(token), mine: field(json, 'is_session_owner') === true, members }
 }
 
 /** A Jam's token is letters, digits, and now and then a dash or an underscore. */

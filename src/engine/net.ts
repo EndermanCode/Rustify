@@ -19,6 +19,8 @@ export const session = {
   spHeaders: null as Record<string, string> | null,
   gqlHeaders: null as Record<string, string> | null,
   deviceId: null as string | null,
+  /** Id of the page's connection to Spotify's push service; Spotify delivers a Jam to the device it names. */
+  connectionId: null as string | null,
   loggedIn: null as boolean | null,
   cluster: null as Json,
   templates: {} as Record<string, GqlTemplate>,
@@ -77,6 +79,39 @@ export function onChange(kind: keyof typeof listeners, fn: () => void): void {
   listeners[kind] = fn
 }
 
+/** What arrives over the push socket besides the shared state: commands sent to this device, and news of a Jam. */
+const pushed = { command: (_command: Json) => {}, jam: (_update: Json) => {} }
+export function onPushed<K extends keyof typeof pushed>(kind: K, fn: (typeof pushed)[K]): void {
+  pushed[kind] = fn
+}
+
+function base64Bytes(text: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
+}
+
+/** The JSON a pushed payload carries, gzipped and in base64, or in base64, or as it is. */
+async function payloadJson(payload: Json): Promise<Json> {
+  if (payload && typeof payload === 'object' && typeof payload.compressed === 'string') {
+    const stream = new Blob([base64Bytes(payload.compressed)]).stream().pipeThrough(new DecompressionStream('gzip'))
+    return JSON.parse(await new Response(stream).text())
+  }
+  if (typeof payload === 'string') return JSON.parse(new TextDecoder().decode(base64Bytes(payload)))
+  return payload
+}
+
+/** Reads one message of the push socket. The page answers it itself; this only listens in. */
+async function pushedMessage(message: Json): Promise<void> {
+  const connection: unknown = message?.headers?.['Spotify-Connection-Id'] ?? message?.headers?.['spotify-connection-id']
+  if (typeof connection === 'string' && connection) session.connectionId = connection
+  if (message?.payloads?.[0]?.cluster) setCluster(message.payloads[0].cluster)
+  if (message?.type === 'request') {
+    const request = await payloadJson(message.payload)
+    if (request?.command) pushed.command(request.command)
+  } else if (typeof message?.uri === 'string' && message.uri.includes('social-connect')) {
+    for (const payload of Array.isArray(message.payloads) ? message.payloads : []) pushed.jam(await payloadJson(payload))
+  }
+}
+
 /**
  * Resolves with the `data` of the next answer the page itself receives for this GraphQL operation.
  * `matches` is shown the variables of the page's request and says whether that is the one waited for;
@@ -110,6 +145,8 @@ function headerObject(headers: HeadersInit | null | undefined): Record<string, s
   if (!headers) return out
   const add = (key: string, value: string): void => {
     if (KEEP.includes(key.toLowerCase())) out[key.toLowerCase()] = value
+    // The page names its push connection when it registers its device.
+    else if (key.toLowerCase() === 'x-spotify-connection-id' && value) session.connectionId = value
   }
   if (headers instanceof Headers) headers.forEach((v, k) => add(k, v))
   else if (Array.isArray(headers)) for (const [k, v] of headers) add(k, v)
@@ -294,11 +331,11 @@ export function installHooks(): void {
   const Wrapped = function (url: string | URL, protocols?: string | string[]): WebSocket {
     const socket = protocols === undefined ? new Original(url) : new Original(url, protocols)
     socket.addEventListener('message', (event) => {
-      if (typeof event.data !== 'string' || !event.data.includes('"cluster"')) return
+      if (typeof event.data !== 'string' || !/"cluster"|Connection-Id|"request"|social-connect/i.test(event.data)) return
       try {
-        setCluster(JSON.parse(event.data)?.payloads?.[0]?.cluster)
+        pushedMessage(JSON.parse(event.data)).catch(() => {})
       } catch {
-        /* not a cluster update */
+        /* not JSON */
       }
     })
     return socket

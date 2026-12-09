@@ -27,10 +27,24 @@ class Refused extends Error {
   }
 }
 
+/** Spotify delivers a Jam to the device whose push connection is named; it is there a moment after the device. */
+async function connectionReady(): Promise<string | null> {
+  for (let waited = 0; !session.connectionId && waited < 5000; waited += 100) await new Promise((r) => setTimeout(r, 100))
+  return session.connectionId
+}
+
 async function ask(what: string, method: 'GET' | 'POST' | 'DELETE', path: string, query: Record<string, string> = {}): Promise<unknown> {
   if (!(await sessionReady('player')) || !session.spHeaders || !session.deviceId) throw new Error('Player noch nicht bereit')
+  const connection = await connectionReady()
+  if (!connection) log('jam: no push connection', { what })
   const url = `${BASE}${path}?${new URLSearchParams({ ...query, local_device_id: session.deviceId })}`
-  const res = await pageFetch(url, { method, headers: { ...session.spHeaders, accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+  const res = await pageFetch(url, {
+    method,
+    headers: { ...session.spHeaders, accept: 'application/json', ...(connection ? { 'spotify-connection-id': connection } : {}) },
+    // Spotify refuses a POST without a length.
+    ...(method === 'POST' ? { body: '' } : {}),
+    signal: AbortSignal.timeout(10_000)
+  })
   const body: unknown = await res.json().catch(() => null)
   if (!res.ok) {
     const said = (body as { message?: unknown } | null)?.message
@@ -60,7 +74,8 @@ export async function jam(): Promise<Jam | null> {
 
 /** Starts a Jam, or gives the one already running. */
 export async function jamStart(): Promise<Jam> {
-  const started = taken('start', await ask('start', 'GET', '/v2/sessions/current_or_new', { type: 'REMOTE' }), true)
+  // Without `activate` the Jam does not show on the other members' devices.
+  const started = taken('start', await ask('start', 'GET', '/v2/sessions/current_or_new', { activate: 'true', type: 'REMOTE' }), true)
   if (!started) throw new Error('Spotify hat keinen Jam gestartet.')
   return started
 }
@@ -77,6 +92,28 @@ export async function jamLeave(): Promise<void> {
   const leaving = current ?? (await jam())
   if (!leaving) return
   if (leaving.mine) await ask('end', 'DELETE', `/v3/sessions/${encodeURIComponent(leaving.id)}`)
-  else await ask('leave', 'POST', `/v3/sessions/${encodeURIComponent(leaving.id)}/leave`)
+  else {
+    try {
+      await ask('leave', 'POST', `/v3/sessions/${encodeURIComponent(leaving.id)}/leave`)
+    } catch (err) {
+      // Spotify's apps have been seen leaving by either address.
+      if (!(err instanceof Refused) || ![404, 405].includes(err.status)) throw err
+      await ask('leave', 'POST', '/v2/sessions/leave')
+    }
+  }
   current = null
+}
+
+/** Whether this account is a guest in someone else's Jam, whose music it is to play along with. */
+export const guest = (): boolean => current !== null && !current.mine
+
+/** What makes a Jam end for this account, of what Spotify pushes about it. */
+const GONE = new Set(['SESSION_DELETED', 'YOU_LEFT', 'YOU_WERE_KICKED'])
+
+/** Takes in what Spotify pushes when something about the Jam changes: people coming and going, its end. */
+export function heard(update: unknown): void {
+  const { reason, session: described } = (update ?? {}) as { reason?: unknown; session?: unknown }
+  log('jam: update', { reason })
+  if (typeof reason === 'string' && GONE.has(reason)) current = null
+  else if (described) current = jamFromJson(described) ?? current
 }

@@ -4,9 +4,10 @@ import { completeTrack, stateFromCluster } from '../core/mappers'
 import { news, type Told } from '../core/news'
 import { DJ_URI, EVENTS, type EngineStatus, type PlayerState, type RpcReply, type RpcRequest, type Track } from '../core/protocol'
 import { mergeTraces, socialTraces } from '../core/discover'
-import { api, currentSong } from './api'
-import { installHooks, onChange, pageFetch, pruneElements, reached, session, sessionReady, setLoggedIn, sinceStart } from './net'
+import { api, currentSong, followJams } from './api'
+import { installHooks, onChange, onPushed, pageFetch, pruneElements, reached, session, sessionReady, setLoggedIn, sinceStart } from './net'
 import * as jams from './jam'
+import * as jamFollow from './jamFollow'
 import * as meta from './meta'
 import * as mutations from './mutations'
 import { selftest } from './selftest'
@@ -106,6 +107,12 @@ function start(): void {
   let detailsTimer: ReturnType<typeof setTimeout> | undefined
   mutations.configure(log)
   jams.configure(log)
+  followJams(log)
+  onPushed('command', jamFollow.heard)
+  onPushed('jam', (update) => {
+    jams.heard(update)
+    if (!jams.guest()) jamFollow.forget()
+  })
   meta.configure({
     // Several answers arrive close together; one update covers them.
     loaded() {
