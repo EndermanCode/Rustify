@@ -271,6 +271,16 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
           {tab === 'stage' && (
             <>
               <Group title="Leinwand">
+                <Choice
+                  label="Ansicht"
+                  info="Spotlight füllt das Fenster mit dem Cover oder Clip, darüber Uhr und Lyrics. Bühne zeigt alles auf einer LED-Leinwand."
+                  value={settings.stageLayout}
+                  options={[
+                    ['spotlight', 'Spotlight'],
+                    ['stage', 'Bühne']
+                  ]}
+                  onChange={(stageLayout) => set({ stageLayout })}
+                />
                 <Switch label="Video-Clips auf der Leinwand" info="Hat ein Titel einen Clip, läuft er auf der Leinwand statt des Covers." checked={settings.showClip} onChange={(showClip) => set({ showClip })} />
                 <Choice
                   label="Lyrics-Größe"
@@ -288,20 +298,22 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
                 <Switch label="Uhr in Now Playing" checked={settings.showClock} onChange={(showClock) => set({ showClock })} />
                 {settings.showClock && (
                   <>
-                    <div className="setting clock-preview">
+                    <div className={`setting clock-preview${settings.stageLayout === 'spotlight' ? ' is-spot' : ''}`}>
                       <Clock preview />
                     </div>
-                    <Choice
-                      label="Stil"
-                      value={settings.clockStyle}
-                      options={[
-                        ['bold', 'Kräftig'],
-                        ['light', 'Leicht'],
-                        ['condensed', 'Schmal'],
-                        ['serif', 'Serif']
-                      ]}
-                      onChange={(clockStyle) => set({ clockStyle })}
-                    />
+                    {settings.stageLayout === 'stage' && (
+                      <Choice
+                        label="Stil"
+                        value={settings.clockStyle}
+                        options={[
+                          ['bold', 'Kräftig'],
+                          ['light', 'Leicht'],
+                          ['condensed', 'Schmal'],
+                          ['serif', 'Serif']
+                        ]}
+                        onChange={(clockStyle) => set({ clockStyle })}
+                      />
+                    )}
                     <Choice
                       label="Größe"
                       value={settings.clockSize}

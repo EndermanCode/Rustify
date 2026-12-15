@@ -10,6 +10,7 @@ Du meldest dich ganz normal mit deinem Spotify-Konto an. Ein Developer-Konto ode
 
 ## Funktionen
 
+- **Now Playing als Spotlight:** Cover oder Clip über das ganze Fenster, darüber eine große, schmale Uhr in der Farbe des Covers, die gerade gesungene Zeile riesig in der Mitte oder ein Cover-Karussell mit dem, was lief und was kommt – die Warteschlange schwebt auf einer Glaskarte daneben
 - **Now Playing als Bühne:** Cover oder Video-Clip auf einer LED-Leinwand, die Lyrics groß daneben, die Warteschlange als Setlist, in der ein Klick direkt zu einem Titel springt – in einer Ansicht, die aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt
 - **Stöbern:** Suche, Bibliothek, Playlists, Alben und Künstlerseiten, mit Zurück/Vor
 - **In Listen suchen:** ein Suchfeld in jeder Playlist und jedem Album findet Titel nach Name, Künstler oder Album – auch in langen Listen, die dafür ganz geladen werden

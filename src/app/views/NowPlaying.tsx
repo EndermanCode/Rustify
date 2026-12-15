@@ -19,6 +19,7 @@ import { useCrossfade } from '../presence'
 import { pressQueueRow, shiftOf, useDropZone } from '../queueDrag'
 import { useSettings } from '../settings'
 import { LedBackdrop, LedPicture } from '../stage/LedWall'
+import { Spotlight } from '../stage/Spotlight'
 
 // Lines light up slightly early so the eye arrives before the voice.
 const LEAD_MS = 180
@@ -355,9 +356,10 @@ function Sheet({ open, onClose, children }: SheetProps) {
 }
 
 export function NowPlaying({ open, onClose, ...stage }: { open: boolean; onClose(): void } & StageProps) {
+  const layout = useSettings().stageLayout
   return (
     <Sheet open={open} onClose={onClose}>
-      <Stage {...stage} />
+      {layout === 'spotlight' ? <Spotlight {...stage} /> : <Stage {...stage} />}
     </Sheet>
   )
 }

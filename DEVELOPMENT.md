@@ -9,6 +9,7 @@ Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne
 ## Funktionen
 
 - **Now Playing** als Bühne, die aus der Leiste aufsteigt und sich wieder nach unten ziehen lässt: Cover oder Clip auf einer LED-Leinwand, Lyrics, Setlist, Uhr
+- **Spotlight** (Standard, Einstellungen → Now Playing → Ansicht; `src/app/stage/Spotlight.tsx`, `spotlight.css`): Cover oder Clip füllt das Fenster, hohe Uhr (Bahnschrift, gestreckt) in der Akzentfarbe, die gesungene Zeile groß in der Mitte – vor der ersten Zeile und mit dem Lyrics-Knopf in der Titelleiste ausgeschaltet ein Cover-Karussell (zuletzt gelaufen, aktuell, als Nächstes; ein Klick springt hin) – und die Warteschlange auf einer Glaskarte
 - Suche, Bibliothek, Playlists, Alben, Künstlerseiten, mit Zurück/Vor und Kontextmenü pro Titel
 - Lange Listen laden beim Scrollen nach
 - Geräteauswahl (Spotify Connect), Lautstärke, Zufall, Wiederholen

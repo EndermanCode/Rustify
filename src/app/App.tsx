@@ -5,7 +5,7 @@ import { Background } from './components/Background'
 import { JamPanel } from './components/JamPanel'
 import { lookForJam } from './jam'
 import { FOCUS_LIST_SEARCH, FOCUS_SEARCH, inFilter, LIBRARY_FILTERS, setLibraryFilter, setSearchText, useLibraryFilter, useSearchText } from './browse'
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, GearIcon, LibraryIcon, MiniPlayerIcon, NoteIcon, SearchIcon, WarningIcon } from './components/icons'
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, GearIcon, LibraryIcon, LyricsIcon, MiniPlayerIcon, NoteIcon, SearchIcon, WarningIcon } from './components/icons'
 import type { Entity } from '../core/protocol'
 import { smallArt, Thumb } from './components/lists'
 import { Segmented } from './components/Segmented'
@@ -19,7 +19,7 @@ import { NavContext, RouteContext, routeForUri, sameRoute, useNav, useRoute, typ
 import { PlayerProvider, playerNow, positionNow, run, setVolume, toggle, useEngineData, usePlayback, usePlayerValue, useTrack } from './player'
 import { usePresence } from './presence'
 import { freshLogin } from './session'
-import { getSettings, useSettings } from './settings'
+import { getSettings, updateSettings, useSettings } from './settings'
 import { applyAccent, paletteOf } from './theme/accent'
 import { useUpdate } from './update'
 import { ArtistView, LibraryView, ListView, SearchView } from './views/Browse'
@@ -437,6 +437,18 @@ function Shell() {
         }
         right={
           <>
+            {sheetOpen && settings.stageLayout === 'spotlight' && (
+              <button
+                type="button"
+                className={`icon-btn is-small${settings.spotLyrics ? ' is-on' : ''}`}
+                aria-label="Lyrics"
+                aria-pressed={settings.spotLyrics}
+                title={settings.spotLyrics ? 'Cover statt Lyrics zeigen' : 'Lyrics zeigen'}
+                onClick={() => updateSettings({ spotLyrics: !settings.spotLyrics })}
+              >
+                <LyricsIcon size={18} />
+              </button>
+            )}
             <button type="button" className="icon-btn is-small" aria-label="Mini-Player" title="Mini-Player (Strg + M)" onClick={() => setMini(true)}>
               <MiniPlayerIcon size={18} />
             </button>

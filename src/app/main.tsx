@@ -4,6 +4,7 @@ import { loadKept } from '../platform/kept'
 import './theme/tokens.css'
 import './styles.css'
 import './stage/stage.css'
+import './stage/spotlight.css'
 
 if (new URLSearchParams(location.search).has('fake-engine')) {
   // This window is not the app but the stand-in for Spotify's page; see `fakeEngine.ts`.
