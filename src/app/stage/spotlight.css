@@ -1,0 +1,453 @@
+/* ---------- Spotlight (the other layout of Now Playing) ---------- */
+
+/* From back to front: the picture across the whole window, the shade over it, the clock, then what is
+   to be read and touched. */
+:root {
+  /* The clock's colour: the cover's own, only a little lighter, not the pale tint the rest of the UI uses. */
+  --spot-red: color-mix(in srgb, rgb(var(--accent)) 82%, white);
+}
+
+.spotlight {
+  background: #000;
+}
+
+.spot-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+/* A cover is small for a whole window; softened, it reads as light and colour rather than as a blurry
+   picture. While music plays it drifts slowly, the way a camera would. */
+.spot-cover {
+  position: absolute;
+  inset: -8%;
+  width: 116%;
+  height: 116%;
+  object-fit: cover;
+  filter: blur(18px) saturate(1.35) brightness(0.72);
+  animation: spot-cover-in 0.9s var(--ease) backwards;
+}
+
+.spotlight.is-moving[data-playing='true'] .spot-cover {
+  animation:
+    spot-cover-in 0.9s var(--ease) backwards,
+    spot-drift 38s ease-in-out infinite alternate;
+}
+
+@keyframes spot-cover-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes spot-drift {
+  from {
+    transform: scale(1) translate3d(-2%, -1%, 0);
+  }
+  to {
+    transform: scale(1.12) translate3d(2%, 1.5%, 0);
+  }
+}
+
+/* A clip is a real picture and is shown as one, sharp and to the edges. */
+.spot-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+
+.spot-video[data-ready] {
+  opacity: 1;
+}
+
+/* Darker towards the edges and behind the dock, and a glow of the cover's colour along the rim, like a
+   screen lit from behind. */
+.spot-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 95% at 50% 42%, transparent 30%, rgb(0 0 0 / 0.72)),
+    linear-gradient(180deg, rgb(0 0 0 / 0.3), transparent 28%, transparent 62%, rgb(0 0 0 / 0.66));
+  box-shadow:
+    inset 0 0 140px rgb(var(--accent) / 0.3),
+    inset 0 -60px 120px -40px rgb(var(--accent) / 0.5);
+  transition: background-color 0.6s var(--ease);
+}
+
+/* Words over a picture need it to step back a little more. */
+.spotlight.is-singing .spot-shade {
+  background-color: rgb(0 0 0 / 0.28);
+}
+
+.spotlight[data-playing='false'] .spot-shade {
+  background-color: rgb(0 0 0 / 0.45);
+}
+
+/* The clock: tall, narrow numerals in the colour of the cover, standing at the top of the window. */
+.spot-clock {
+  position: absolute;
+  top: calc(var(--titlebar) - 6px);
+  left: 50%;
+  z-index: 2;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.spotlight .clock {
+  --clock-size: clamp(5rem, 21vh, 12.5rem);
+  gap: 0;
+}
+
+.spotlight .clock-size-s {
+  --clock-size: clamp(3.5rem, 14vh, 8.5rem);
+}
+
+.spotlight .clock-size-l {
+  --clock-size: clamp(6rem, 28vh, 17rem);
+}
+
+/* Bahnschrift is Windows' own condensed face; stretched upright it gets the height of a poster. */
+:is(.spotlight, .is-spot) .clock-time {
+  font-family: 'Bahnschrift', 'Arial Narrow', var(--font-display);
+  font-stretch: 62%;
+  font-weight: 300;
+  letter-spacing: -0.015em;
+  transform: scaleY(1.42);
+  transform-origin: 50% 0;
+  filter: drop-shadow(0 0 28px rgb(var(--accent) / 0.45)) drop-shadow(0 6px 22px rgb(0 0 0 / 0.4));
+}
+
+:is(.spotlight, .is-spot) :is(.clock-digit, .clock-colon) {
+  background: linear-gradient(180deg, var(--spot-red) 10%, rgb(var(--accent)) 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+:is(.spotlight, .is-spot) .clock-colon {
+  margin: 0;
+  translate: 0 -0.04em;
+  opacity: 0.8;
+}
+
+/* The date is a small line above the numerals. */
+:is(.spotlight, .is-spot) .clock-date {
+  order: -1;
+  margin-bottom: 0.4em;
+  font-size: clamp(0.6875rem, calc(var(--clock-size) * 0.075), 0.875rem);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: var(--text-2);
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.6);
+}
+
+/* The copy in the settings has the stretched numerals' height to make room for. */
+.clock-preview.is-spot .clock-time {
+  margin-bottom: 0.42em;
+}
+
+/* ---------- The queue on its pane of glass ---------- */
+
+.spotlight .spot-queue {
+  position: absolute;
+  top: calc(var(--titlebar) + 10px);
+  left: 24px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  width: 288px;
+  max-height: calc(100% - var(--titlebar) - 128px);
+  padding: 14px 8px 0;
+  border-radius: var(--radius-lg);
+  backdrop-filter: var(--material-blur);
+  mask-image: none;
+  animation: spot-card-in 0.6s var(--ease) 0.1s backwards;
+}
+
+.spot-queue > * {
+  flex: none;
+}
+
+.spot-queue .setlist-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-right: -6px;
+  padding: 0 0 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent);
+}
+
+.spot-queue h2 {
+  margin-bottom: 6px;
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.spot-queue ul + h2 {
+  margin-top: 14px;
+}
+
+.spot-queue .queue-row {
+  gap: 10px;
+  padding: 5px 6px;
+}
+
+.spot-queue .thumb {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+}
+
+.spot-queue .row-title {
+  font-size: 0.8125rem;
+}
+
+.spot-queue .row-sub {
+  font-size: 0.75rem;
+}
+
+/* What is on is lit in the colour of the clock. */
+.spot-queue li.is-active {
+  background: linear-gradient(90deg, rgb(var(--accent) / 0.55), rgb(var(--accent) / 0.22));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    0 6px 22px rgb(var(--accent) / 0.3);
+}
+
+@keyframes spot-card-in {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+/* ---------- The line being sung ---------- */
+
+.spot-lyric {
+  position: absolute;
+  inset: calc(var(--titlebar) + 12vh) 300px 104px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  --lyric-big: clamp(3rem, min(8.5vw, 15vh), 8rem);
+}
+
+.spotlight.lyrics-s .spot-lyric {
+  --lyric-big: clamp(2.4rem, min(6.5vw, 11vh), 6rem);
+}
+
+.spotlight.lyrics-l .spot-lyric {
+  --lyric-big: clamp(3.5rem, min(10.5vw, 19vh), 10rem);
+}
+
+/* Heavy, white and glowing, a word or two to the line, the way a music video sets its words. */
+.spot-lyric p {
+  max-width: 7.5em;
+  margin: 0;
+  font: 900 calc(var(--lyric-big) * var(--line-scale, 1)) / 0.9 'Segoe UI Black', var(--font-display);
+  letter-spacing: -0.035em;
+  text-align: center;
+  text-wrap: balance;
+  color: #fff;
+  text-shadow:
+    0 0 14px rgb(255 255 255 / 0.55),
+    0 0 48px rgb(var(--accent) / 0.75),
+    0 4px 30px rgb(0 0 0 / 0.55);
+  animation: spot-line-in 0.45s var(--ease) backwards;
+}
+
+.spot-lyric p.is-rest {
+  opacity: 0.5;
+  font-size: calc(var(--lyric-big) * 0.7);
+}
+
+@keyframes spot-line-in {
+  from {
+    opacity: 0;
+    transform: scale(1.14) translateY(0.06em);
+    filter: blur(12px);
+  }
+}
+
+/* ---------- The covers in a row ---------- */
+
+.spot-flow {
+  position: absolute;
+  inset: calc(var(--titlebar) + 24vh) 0 100px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  pointer-events: none;
+  --card: min(30vh, 22vw, 300px);
+}
+
+.spot-flow-row {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: var(--card);
+  perspective: 1100px;
+  transform-style: preserve-3d;
+}
+
+/* Each cover stands at its place in the row: the one playing in front, the others turned towards it
+   and further back the further they are from it. */
+.spot-card {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: calc(10 - var(--far));
+  display: grid;
+  place-items: center;
+  width: var(--card);
+  height: var(--card);
+  margin-left: calc(var(--card) / -2);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #111;
+  color: var(--text-3);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.12),
+    0 24px 50px rgb(0 0 0 / 0.55);
+  transform: translateX(calc(var(--at) * var(--card) * 0.36 + clamp(-1, var(--at), 1) * var(--card) * 0.38)) translateZ(calc(var(--far) * -130px)) rotateY(calc(clamp(-1, var(--at), 1) * -32deg));
+  filter: brightness(calc(1 - var(--far) * 0.2));
+  -webkit-box-reflect: below 8px linear-gradient(transparent 72%, rgb(255 255 255 / 0.16));
+  pointer-events: auto;
+  animation: spot-card-rise 0.7s var(--ease) calc(var(--far) * 60ms) backwards;
+  transition:
+    transform 0.6s var(--ease),
+    filter 0.6s var(--ease);
+}
+
+.spot-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.spot-card.is-current {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.28),
+    0 0 60px rgb(var(--accent) / 0.45),
+    0 28px 60px rgb(0 0 0 / 0.6);
+}
+
+button.spot-card:hover {
+  filter: brightness(calc(1.08 - var(--far) * 0.16));
+}
+
+button.spot-card:active {
+  transform: translateX(calc(var(--at) * var(--card) * 0.36 + clamp(-1, var(--at), 1) * var(--card) * 0.38)) translateZ(calc(var(--far) * -130px - 20px)) rotateY(calc(clamp(-1, var(--at), 1) * -32deg));
+}
+
+@keyframes spot-card-rise {
+  from {
+    opacity: 0;
+    translate: 0 30px;
+  }
+}
+
+.spot-caption {
+  max-width: min(560px, 80vw);
+  margin-top: 18px;
+  text-align: center;
+  text-shadow: 0 2px 14px rgb(0 0 0 / 0.7);
+  pointer-events: auto;
+}
+
+.spot-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.spot-title h1 {
+  min-width: 0;
+  font: 800 1.5rem/1.15 var(--font-display);
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.spot-caption p {
+  margin-top: 4px;
+  font-size: 0.9375rem;
+  color: var(--text-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Where in the row the one playing stands. */
+.spot-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.spot-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.32);
+  transition: width 0.4s var(--ease);
+}
+
+.spot-dots .is-current {
+  width: 18px;
+  background: var(--spot-red);
+}
+
+.spot-status {
+  position: absolute;
+  left: 50%;
+  bottom: 100px;
+  z-index: 4;
+  translate: -50% 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 99px;
+  background: rgb(0 0 0 / 0.45);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--tint);
+}
+
+/* With the picture behind it the dock is narrower, and frosted again: there is something to frost. */
+.sheet[data-state='open']:has(.spotlight) ~ .dock .transport {
+  width: min(940px, 100vw - 48px);
+  backdrop-filter: var(--material-blur);
+}
+
+/* In a narrower window the queue gives way to the middle. */
+@media (max-width: 1100px) {
+  .spotlight .spot-queue {
+    display: none;
+  }
+
+  .spot-lyric {
+    inset-inline: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spot-card,
+  .spot-lyric p {
+    animation: none;
+  }
+}

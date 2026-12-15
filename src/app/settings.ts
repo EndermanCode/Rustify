@@ -16,6 +16,10 @@ export interface Settings {
   background: string | null
   /** What a wide window shows to the right of the browsing views. */
   sidePanel: 'off' | 'queue' | 'lyrics' | 'cover'
+  /** How Now Playing is laid out: the picture filling the window with the lyrics over it, or the stage with its LED screen. */
+  stageLayout: 'spotlight' | 'stage'
+  /** In the spotlight layout, show the line being sung in place of the covers. */
+  spotLyrics: boolean
   /** Show a track's looping video clip on the screen in Now Playing, in place of the cover. */
   showClip: boolean
   /** How clear the glass surfaces are: 0 is the frosted default, 1 is nearly clear glass. */
@@ -28,7 +32,7 @@ export interface Settings {
   volume: number | null
 }
 
-const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', accentFromCover: true, background: null, showClip: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable', volume: null }
+const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', stageLayout: 'spotlight', spotLyrics: true, accentFromCover: true, background: null, showClip: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable', volume: null }
 
 function load(): Settings {
   const kept = keptAs('settings')

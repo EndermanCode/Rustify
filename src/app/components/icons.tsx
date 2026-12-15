@@ -122,6 +122,7 @@ export const MiniPlayerIcon = icon(
 )
 export const ExpandIcon = icon(<path {...stroke} d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />)
 export const QueueAddIcon = icon(<path {...stroke} d="M4 7h11M4 12h7M4 17h7M17 12v7M13.500 15.500h7" />)
+export const LyricsIcon = icon(<path {...stroke} d="M5 4.500h14a1.500 1.500 0 0 1 1.500 1.500v9a1.500 1.500 0 0 1-1.500 1.500h-7.500l-4.500 3.500v-3.500H5A1.500 1.500 0 0 1 3.500 15V6A1.500 1.500 0 0 1 5 4.500ZM7.500 9h9M7.500 12h5.500" />)
 export const InfoIcon = icon(
   <>
     <circle {...stroke} cx="12" cy="12" r="8.750" />
