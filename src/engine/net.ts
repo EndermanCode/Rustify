@@ -19,6 +19,8 @@ export const session = {
   spHeaders: null as Record<string, string> | null,
   gqlHeaders: null as Record<string, string> | null,
   deviceId: null as string | null,
+  /** Id of the page's connection to Spotify's push service; Spotify delivers a Jam to the device it names. */
+  connectionId: null as string | null,
   loggedIn: null as boolean | null,
   cluster: null as Json,
   templates: {} as Record<string, GqlTemplate>,
@@ -33,12 +35,81 @@ export const session = {
   actionHandlers: {} as Record<string, MediaSessionActionHandler | null>
 }
 
+/** When the app was started, by the clock both windows share. The shell writes it in; without it, now will do. */
+const STARTED_TEXT = '__RUSTIFY_STARTED__'
+const STARTED = /^\d+$/.test(STARTED_TEXT) ? Number(STARTED_TEXT) : Date.now()
+const scriptStarted = Date.now()
+
+/**
+ * How many milliseconds after the start of the app each step of getting ready was first seen. Written
+ * to the log once the player is ready, so that a change to the start can be judged by numbers.
+ */
+export const reached: Record<string, number> = {}
+export const sinceStart = (): number => Date.now() - STARTED
+function reach(step: string): void {
+  reached[step] ??= sinceStart()
+}
+
+/** While the page is this young, what it has not shown yet is waited for instead of given up on. */
+const BOOT_MS = 20_000
+const has = {
+  gql: (): boolean => !!session.gqlHeaders,
+  sp: (): boolean => !!session.spHeaders,
+  player: (): boolean => !!(session.spHeaders && session.spclient && session.deviceId),
+  state: (): boolean => has.player() && !!session.cluster
+}
+
+/**
+ * Resolves once the page has shown what is needed to ask it something: its headers for lists (`gql`),
+ * for lyrics and the like (`sp`), everything a player command takes (`player`), or that and what is
+ * playing (`state`), by which a command decides what to do. Right after a start
+ * that takes the page a few seconds. Asking earlier used to fail, or sent the page somewhere else in
+ * the middle of loading, which only made it slower; now the question waits. Says whether it is there.
+ */
+export async function sessionReady(kind: keyof typeof has): Promise<boolean> {
+  while (!has[kind]() && Date.now() - scriptStarted < BOOT_MS) await new Promise((r) => setTimeout(r, 50))
+  return has[kind]()
+}
+
 type Waiter = { op: string; matches?(variables: Json): boolean; resolve(data: Json): void }
 const waiters = new Set<Waiter>()
 const listeners = { cluster: () => {}, status: () => {}, licence: () => {}, media: () => {} }
 
 export function onChange(kind: keyof typeof listeners, fn: () => void): void {
   listeners[kind] = fn
+}
+
+/** What arrives over the push socket besides the shared state: commands sent to this device, and news of a Jam. */
+const pushed = { command: (_command: Json) => {}, jam: (_update: Json) => {} }
+export function onPushed<K extends keyof typeof pushed>(kind: K, fn: (typeof pushed)[K]): void {
+  pushed[kind] = fn
+}
+
+function base64Bytes(text: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
+}
+
+/** The JSON a pushed payload carries, gzipped and in base64, or in base64, or as it is. */
+async function payloadJson(payload: Json): Promise<Json> {
+  if (payload && typeof payload === 'object' && typeof payload.compressed === 'string') {
+    const stream = new Blob([base64Bytes(payload.compressed)]).stream().pipeThrough(new DecompressionStream('gzip'))
+    return JSON.parse(await new Response(stream).text())
+  }
+  if (typeof payload === 'string') return JSON.parse(new TextDecoder().decode(base64Bytes(payload)))
+  return payload
+}
+
+/** Reads one message of the push socket. The page answers it itself; this only listens in. */
+async function pushedMessage(message: Json): Promise<void> {
+  const connection: unknown = message?.headers?.['Spotify-Connection-Id'] ?? message?.headers?.['spotify-connection-id']
+  if (typeof connection === 'string' && connection) session.connectionId = connection
+  if (message?.payloads?.[0]?.cluster) setCluster(message.payloads[0].cluster)
+  if (message?.type === 'request') {
+    const request = await payloadJson(message.payload)
+    if (request?.command) pushed.command(request.command)
+  } else if (typeof message?.uri === 'string' && message.uri.includes('social-connect')) {
+    for (const payload of Array.isArray(message.payloads) ? message.payloads : []) pushed.jam(await payloadJson(payload))
+  }
 }
 
 /**
@@ -74,6 +145,8 @@ function headerObject(headers: HeadersInit | null | undefined): Record<string, s
   if (!headers) return out
   const add = (key: string, value: string): void => {
     if (KEEP.includes(key.toLowerCase())) out[key.toLowerCase()] = value
+    // The page names its push connection when it registers its device.
+    else if (key.toLowerCase() === 'x-spotify-connection-id' && value) session.connectionId = value
   }
   if (headers instanceof Headers) headers.forEach((v, k) => add(k, v))
   else if (Array.isArray(headers)) for (const [k, v] of headers) add(k, v)
@@ -85,6 +158,7 @@ function setCluster(cluster: Json): void {
   if (!cluster?.player_state) return
   session.cluster = cluster
   session.clusterUpdates++
+  reach('state')
   listeners.cluster()
 }
 
@@ -101,13 +175,17 @@ function observe(url: URL, headers: Record<string, string>, body: string | null,
   if (host === 'open.spotify.com' && path.startsWith('/api/token')) {
     answer.then(async (res) => {
       const json = await res.clone().json()
+      reach('token')
       setLoggedIn(json?.isAnonymous === false)
     }).catch(() => {})
     return
   }
 
   if (host === 'api-partner.spotify.com' && path.includes('pathfinder')) {
-    if (headers.authorization) session.gqlHeaders = headers
+    if (headers.authorization) {
+      session.gqlHeaders = headers
+      reach('listHeaders')
+    }
     let parsed: Json = null
     try {
       parsed = body ? JSON.parse(body) : null
@@ -148,7 +226,10 @@ function observe(url: URL, headers: Record<string, string>, body: string | null,
 
   if (host.endsWith('spclient.spotify.com') || host === 'spclient.wg.spotify.com') {
     // Note: guests also send a token here, so this says nothing about being logged in.
-    if (headers.authorization) session.spHeaders = headers
+    if (headers.authorization) {
+      session.spHeaders = headers
+      reach('playerHeaders')
+    }
     if (path.includes('/connect-state/') || path.includes('/track-playback/')) {
       if (host !== 'spclient.wg.spotify.com') session.spclient = url.origin
       const ids = /\/from\/([0-9a-f]{40})\/to\//.exec(path)
@@ -161,6 +242,7 @@ function observe(url: URL, headers: Record<string, string>, body: string | null,
           /* not JSON */
         }
       }
+      if (session.deviceId) reach('device')
       if (path.includes('/player/command/') && body) {
         try {
           session.lastPageCommand = JSON.parse(body)?.command
@@ -225,6 +307,7 @@ export function forgetStored(keys: string[]): void {
 }
 
 export function installHooks(): void {
+  reach('script')
   restoreTemplates()
   const original = window.fetch
   window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -248,11 +331,11 @@ export function installHooks(): void {
   const Wrapped = function (url: string | URL, protocols?: string | string[]): WebSocket {
     const socket = protocols === undefined ? new Original(url) : new Original(url, protocols)
     socket.addEventListener('message', (event) => {
-      if (typeof event.data !== 'string' || !event.data.includes('"cluster"')) return
+      if (typeof event.data !== 'string' || !/"cluster"|Connection-Id|"request"|social-connect/i.test(event.data)) return
       try {
-        setCluster(JSON.parse(event.data)?.payloads?.[0]?.cluster)
+        pushedMessage(JSON.parse(event.data)).catch(() => {})
       } catch {
-        /* not a cluster update */
+        /* not JSON */
       }
     })
     return socket

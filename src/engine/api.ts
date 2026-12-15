@@ -2,10 +2,13 @@
 
 import { canvasRequest, clipUrlIn, retarget } from '../core/canvas'
 import { albumFromGql, artistFromGql, hasLiveDevice, libraryFromGql, lyricsFromJson, playlistFromGql, searchFromGql } from '../core/mappers'
-import { kindOf, type EngineApi, type Entity, type PlayRequest, type QueueEntry, type RepeatMode, type TrackList } from '../core/protocol'
+import { isAt, isEntry, rearranged } from '../core/queue'
+import { kindOf, type EngineApi, type Entity, type PlayRequest, type QueueEntry, type QueuePlace, type RepeatMode, type TrackList } from '../core/protocol'
+import * as jams from './jam'
+import * as follow from './jamFollow'
 import * as membership from './membership'
 import * as mutations from './mutations'
-import { forgetStored, navigate, nextAnswer, pageFetch, session, songElement } from './net'
+import { forgetStored, navigate, nextAnswer, pageFetch, session, sessionReady, songElement } from './net'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any
@@ -30,7 +33,7 @@ const PAGE_TIMEOUT_MS = 12_000
  */
 async function byTemplate(op: string, setVariables: (variables: Json) => void): Promise<Json | undefined> {
   const template = session.templates[op]
-  if (!template || !session.gqlHeaders) return undefined
+  if (!template || !(await sessionReady('gql')) || !session.gqlHeaders) return undefined
   const body = structuredClone(template.body)
   setVariables((body.variables ??= {}))
   let renewed = false
@@ -78,6 +81,8 @@ function onPage<T>(work: () => Promise<T>): Promise<T> {
 /** Sends the page to `route`, which makes it run the operation itself, and gives the answer it gets. */
 function viaPage(op: string, route: string, matches?: (variables: Json) => boolean): Promise<Json> {
   return onPage(async () => {
+    // A page that is still loading cannot be sent anywhere yet.
+    await sessionReady('gql')
     const answer = nextAnswer(op, PAGE_TIMEOUT_MS, matches)
     // The answer may fail while the page is still being moved; that is dealt with where it is awaited.
     answer.catch(() => {})
@@ -125,7 +130,7 @@ const about =
     variables?.uri === uri
 
 async function spFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  if (!session.spHeaders) throw new Error('Spotify-Sitzung noch nicht bereit')
+  if (!(await sessionReady('sp')) || !session.spHeaders) throw new Error('Spotify-Sitzung noch nicht bereit')
   return pageFetch(url, { ...init, headers: { ...session.spHeaders, ...(init.body ? { 'content-type': 'application/json' } : {}) } })
 }
 
@@ -135,9 +140,15 @@ const live = (): boolean => hasLiveDevice(session.cluster, session.deviceId)
 /** The device that currently plays, falling back to this app. */
 const target = (): string => (live() ? session.cluster.active_device_id : session.deviceId!)
 
-async function connect(path: string, method: 'POST' | 'PUT', body: Json, to = target()): Promise<void> {
-  if (!session.spclient || !session.deviceId) throw new Error('Player noch nicht bereit')
-  const res = await spFetch(`${session.spclient}/connect-state/v1/${path}/from/${session.deviceId}/to/${to}`, {
+/** Stands for this app as the device a command goes to; its real name is only known once the player is ready. */
+const HERE = 'here'
+
+/** @param to a device, `HERE`, or nothing for whichever device is playing */
+async function connect(path: string, method: 'POST' | 'PUT', body: Json, to?: string): Promise<void> {
+  // A command given while the player is still starting is carried out as soon as it is there.
+  if (!(await sessionReady('player')) || !session.spclient || !session.deviceId) throw new Error('Player noch nicht bereit')
+  const device = to === HERE ? session.deviceId : (to ?? target())
+  const res = await spFetch(`${session.spclient}/connect-state/v1/${path}/from/${session.deviceId}/to/${device}`, {
     method,
     body: JSON.stringify(body)
   })
@@ -188,7 +199,13 @@ function mediaKey(action: MediaSessionAction, details: Partial<MediaSessionActio
 /** Test hook: which form of "start at this track" the play command uses. */
 export const tuning = { skipTo: 'all' as 'all' | 'uid' | 'uri' | 'index', license: false }
 
-async function sendPlay({ contextUri, trackUri, trackUid, index }: PlayRequest): Promise<void> {
+/** Where to begin, other than at the start and playing. */
+interface Begin {
+  positionMs?: number
+  paused?: boolean
+}
+
+async function sendPlay({ contextUri, trackUri, trackUid, index }: PlayRequest, begin: Begin = {}): Promise<void> {
   const kind = kindOf(contextUri) ?? 'track'
   const skipTo: Json = {}
   const use = (key: string): boolean => tuning.skipTo === 'all' || tuning.skipTo === key
@@ -201,10 +218,16 @@ async function sendPlay({ contextUri, trackUri, trackUid, index }: PlayRequest):
       endpoint: 'play',
       context: { uri: contextUri, url: 'context://' + contextUri, metadata: {} },
       play_origin: { feature_identifier: kind, feature_version: 'reskin', referrer_identifier: kind },
-      options: { skip_to: skipTo, player_options_override: {}, ...(license ? { license } : {}) }
+      options: {
+        skip_to: skipTo,
+        player_options_override: {},
+        ...(begin.positionMs ? { seek_to: Math.round(begin.positionMs) } : {}),
+        ...(begin.paused ? { initially_paused: true } : {}),
+        ...(license ? { license } : {})
+      }
     },
     // Starting something always happens in this app, even if another device was playing.
-    session.deviceId!
+    HERE
   )
 }
 
@@ -271,6 +294,51 @@ async function jumpTo({ uri, uid, provider }: QueueEntry): Promise<void> {
     await sleep(JUMP_CHECK_MS)
   }
   throw new Error('Spotify ist nicht zu diesem Titel gesprungen.')
+}
+
+/** How long Spotify gets to show the queue the way it was asked to be. */
+const ARRANGE_TIMEOUT_MS = 5000
+
+/**
+ * Moves an entry of the queue to `place`, the way Spotify's own apps do when an entry is dragged: the
+ * whole list of what comes next is sent back in its new order, together with the revision of the queue
+ * it was made from. Spotify refuses it if the queue has changed in the meantime.
+ */
+async function arrange(entry: QueueEntry, place: QueuePlace): Promise<void> {
+  const ps = session.cluster?.player_state
+  const next: unknown = ps?.next_tracks
+  if (!Array.isArray(next)) throw new Error('Die Warteschlange ist noch nicht da.')
+  if (isAt(next, entry, place)) return
+  const wanted = rearranged(next, entry, place)
+  if (!wanted) throw new Error('Dieser Titel ist nicht mehr in der Warteschlange.')
+  await command({ endpoint: 'set_queue', next_tracks: wanted, prev_tracks: ps.prev_tracks ?? [], queue_revision: ps.queue_revision })
+  for (let waited = 0; waited < ARRANGE_TIMEOUT_MS; waited += JUMP_CHECK_MS) {
+    const now: unknown = session.cluster?.player_state?.next_tracks
+    // Done once it is there, or once it is no longer to come at all because it is playing by now.
+    if (Array.isArray(now) && (isAt(now, entry, place) || !now.some((raw) => isEntry(raw, entry)))) return
+    await sleep(JUMP_CHECK_MS)
+  }
+  throw new Error('Spotify hat die Warteschlange nicht umgestellt.')
+}
+
+const addToQueue = (trackUri: string): Promise<void> =>
+  command({ endpoint: 'add_to_queue', track: { uri: trackUri, metadata: { is_queued: 'true' }, provider: 'queue' } })
+
+/**
+ * Puts a track into the queue at `place`. Spotify only adds to the end of what the user queued, so the
+ * new entry is moved to its place once it shows up in the queue.
+ */
+async function insert(trackUri: string, place?: QueuePlace): Promise<void> {
+  const entries = (): Json[] => (Array.isArray(session.cluster?.player_state?.next_tracks) ? session.cluster.player_state.next_tracks : [])
+  const there = new Set(entries().filter((raw) => raw?.uri === trackUri).map((raw) => raw.uid))
+  await addToQueue(trackUri)
+  if (!place) return
+  for (let waited = 0; waited < ARRANGE_TIMEOUT_MS; waited += JUMP_CHECK_MS) {
+    const added = entries().find((raw) => raw?.uri === trackUri && raw.provider === 'queue' && !there.has(raw.uid))
+    if (added) return arrange({ uri: trackUri, uid: added.uid || undefined, provider: added.provider }, place)
+    await sleep(JUMP_CHECK_MS)
+  }
+  // Spotify took it in without showing where: it stays where adding put it.
 }
 
 async function skip(direction: 'next' | 'previous'): Promise<void> {
@@ -429,7 +497,7 @@ export const api: EngineApi = {
     let url: string | null
     try {
       // The canvas service is asked for exactly this track.
-      if (!session.spHeaders) throw new Error('Spotify-Sitzung noch nicht bereit')
+      if (!(await sessionReady('sp')) || !session.spHeaders) throw new Error('Spotify-Sitzung noch nicht bereit')
       const res = await pageFetch(`${WG}/canvaz-cache/v0/canvases`, {
         method: 'POST',
         headers: { ...session.spHeaders, accept: 'application/protobuf', 'content-type': 'application/x-protobuf' },
@@ -456,7 +524,9 @@ export const api: EngineApi = {
 
   play: playPaced,
 
-  queueAdd: (trackUri) => command({ endpoint: 'add_to_queue', track: { uri: trackUri, metadata: { is_queued: 'true' }, provider: 'queue' } }),
+  queueAdd: addToQueue,
+  queueMove: arrange,
+  queueInsert: insert,
 
   async toggle() {
     // The web player ignores a remote "resume" aimed at itself, so its own controls are used while it is
@@ -468,7 +538,7 @@ export const api: EngineApi = {
     }
     // Left over from a device that is gone: the state says "playing", so taking it over continues it here.
     if (!live() && intendsToPlay()) {
-      await api.takeOver().catch(() => command({ endpoint: 'resume' }, session.deviceId!))
+      await api.takeOver().catch(() => command({ endpoint: 'resume' }, HERE))
       return
     }
     await command({ endpoint: isPlaying() ? 'pause' : 'resume' })
@@ -486,6 +556,10 @@ export const api: EngineApi = {
       return
     }
     if (intends) await command({ endpoint: 'pause' })
+  },
+
+  async resume() {
+    if (!isPlaying()) await api.toggle()
   },
 
   skipTo: jumpTo,
@@ -516,12 +590,12 @@ export const api: EngineApi = {
   setRepeat: (mode: RepeatMode) =>
     command({ endpoint: 'set_options', repeating_context: mode !== 'off', repeating_track: mode === 'track' }),
 
-  async setVolume(volume) {
+  async setVolume(volume, here) {
     const clamped = Math.min(1, Math.max(0, volume))
-    await connect('connect/volume', 'PUT', { volume: Math.round(clamped * 65535) })
+    await connect('connect/volume', 'PUT', { volume: Math.round(clamped * 65535) }, here ? HERE : undefined)
   },
 
-  takeOver: () => connect('connect/transfer', 'POST', { transfer_options: { restore_paused: 'restore' } }, session.deviceId!),
+  takeOver: () => connect('connect/transfer', 'POST', { transfer_options: { restore_paused: 'restore' } }, HERE),
 
   transferTo: (deviceId) => connect('connect/transfer', 'POST', { transfer_options: { restore_paused: 'restore' } }, deviceId),
 
@@ -546,6 +620,14 @@ export const api: EngineApi = {
   liked: mutations.liked,
   containing: membership.containing,
 
+  jam: jams.jam,
+  jamStart: jams.jamStart,
+  jamJoin: jams.jamJoin,
+  async jamLeave() {
+    follow.forget()
+    await jams.jamLeave()
+  },
+
   async logout() {
     // The next person to log in must not be shown anything of this one's.
     liked = null
@@ -560,3 +642,31 @@ membership.configure(async (uri, offset) => {
   if (list.uri !== uri) throw new Error('answer for another playlist')
   return { tracks: list.tracks, total: list.total }
 })
+
+/** Where the track playing on this device is; null if this device is not the one playing. */
+function playingHere(): { trackUri: string; positionMs: number; playing: boolean } | null {
+  const ps = session.cluster?.player_state
+  const trackUri: unknown = ps?.track?.uri
+  if (!activeHere() || typeof trackUri !== 'string') return null
+  const element = currentSong()
+  const playing = isPlaying()
+  if (element) return { trackUri, positionMs: element.currentTime * 1000, playing }
+  const stamp = Number(ps.timestamp) || Date.now()
+  const position = Number(ps.position_as_of_timestamp) || 0
+  return { trackUri, positionMs: playing ? position + Math.max(0, Date.now() - stamp) : position, playing }
+}
+
+/** Configures the app to play along with the host when it is a guest in a Jam. */
+export function followJams(log: (message: string, data?: unknown) => void): void {
+  follow.configure(
+    {
+      play: (request, positionMs, paused) => paced(`jam:${request.trackUri}:${Math.round(positionMs / 1000)}`, () => sendPlay(request, { positionMs, paused })),
+      seek: (ms) => api.seek(ms),
+      pause: () => api.pause(),
+      resume: () => api.resume(),
+      here: playingHere,
+      guest: jams.guest
+    },
+    log
+  )
+}

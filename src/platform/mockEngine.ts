@@ -1,6 +1,8 @@
 // Stand-in engine with made-up data, used when the UI runs in a plain browser (design work, screenshots).
 
-import { DJ_URI, type ArtistPage, type EngineApi, type EngineStatus, type Entity, type PlayerState, type Track, type TrackList } from '../core/protocol'
+import { jamCode, jamLink } from '../core/jam'
+import { rearranged } from '../core/queue'
+import { DJ_URI, type ArtistPage, type EngineApi, type EngineStatus, type Entity, type Jam, type PlayerState, type Track, type TrackList } from '../core/protocol'
 import type { Engine } from './engine'
 
 const PALETTE = [
@@ -39,6 +41,8 @@ const tracks: Track[] = TITLES.map(([name, artists], i) => ({
   name,
   artists,
   artistUri: `spotify:artist:mock${i % 5}`,
+  // Every other track has a second artist, the way a feature does.
+  ...(i % 2 === 1 ? { artistList: [{ name: artists, uri: `spotify:artist:mock${i % 5}` }, { name: 'Mara', uri: 'spotify:artist:mock9' }] } : {}),
   album: `Album ${i + 1}`,
   albumUri: `spotify:album:mock${i % 4}`,
   cover: cover(i),
@@ -46,6 +50,11 @@ const tracks: Track[] = TITLES.map(([name, artists], i) => ({
 }))
 
 const entity = (kind: Entity['kind'], i: number, name: string, subtitle: string): Entity => ({ uri: `spotify:${kind}:mock${i}`, kind, name, subtitle, image: cover(i + 2) })
+const PARAMS = new URLSearchParams(location.search)
+/** `?many` fills the library, for looking at long menus; `?many=1500` says with how much. */
+const MANY = PARAMS.has('many') ? Number(PARAMS.get('many')) || 40 : 0
+/** `?tracks=1000` makes every list that long, for seeing how a long one holds up. */
+const LIST_TOTAL = Number(PARAMS.get('tracks')) || 40
 const library: Entity[] = [
   { uri: 'spotify:collection:tracks', kind: 'collection', name: 'Lieblingssongs', subtitle: '412 Songs', image: cover(3) },
   { uri: DJ_URI, kind: 'playlist', name: 'DJ', subtitle: 'Spotify', image: cover(5), editable: false },
@@ -55,13 +64,11 @@ const library: Entity[] = [
   entity('album', 0, 'Album 1', 'Nova Lane'),
   entity('artist', 1, 'The Quiet Hours', 'Künstler'),
   entity('playlist', 3, 'Eine Playlist mit einem wirklich sehr langen Namen', 'Du'),
-  // `?many` fills the library, for looking at long menus.
-  ...(new URLSearchParams(location.search).has('many') ? Array.from({ length: 40 }, (_, i) => entity('playlist', 10 + i, `Mix ${i + 1}`, 'Du')) : [])
+  ...Array.from({ length: MANY }, (_, i) => entity('playlist', 10 + i, `Mix ${i + 1}`, 'Du'))
 ]
 
-const LIST_TOTAL = 40
-/** How many entries of a list one stretch stands for; it shows ten tracks of them. */
-const STRETCH = 12
+/** How many entries of a list one stretch stands for; all but two of them are tracks that can be shown. */
+const STRETCH = PARAMS.has('tracks') ? 100 : 12
 
 const list = (uri: string, kind: TrackList['kind'], name: string, subtitle: string): TrackList => ({
   uri,
@@ -88,7 +95,7 @@ export function createMockEngine(): Engine {
     shuffle: true,
     repeat: 'track',
     volume: 0.64,
-    queue: tracks.slice(1),
+    queue: tracks.slice(1).map((t) => ({ ...t, provider: 'context' })),
     // `?dj` shows the DJ playing, `?dj=talk` the DJ talking between two songs.
     contextUri: params.has('dj') ? DJ_URI : 'spotify:playlist:mock0',
     djSpeaking: params.get('dj') === 'talk',
@@ -102,12 +109,30 @@ export function createMockEngine(): Engine {
   }
   const status: EngineStatus = { loggedIn: !params.has('login'), ready: true, blocked: params.has('blocked') }
   const stateHandlers = new Set<(s: PlayerState) => void>()
+  // The real engine's state crosses from one window to the other, so every announcement is made of
+  // new objects all the way down. A copy does the same here; handing out the same objects would make
+  // the UI look better at telling what changed than it is.
+  const announce = (): void => stateHandlers.forEach((h) => h(structuredClone(state)))
   const set = (patch: Partial<PlayerState>): void => {
     const now = Date.now()
     const positionMs = state.isPlaying ? state.positionMs + (now - state.at) : state.positionMs
     state = { ...state, positionMs, at: now, ...patch }
-    stateHandlers.forEach((h) => h(state))
+    announce()
   }
+  // Like the real engine: once a second while something plays, changed or not.
+  setInterval(() => state.isPlaying && set({}), 1000)
+  // `?jam` starts in a Jam of one's own, `?jam=guest` in somebody else's. Others join one by one.
+  let jam: { id: string; token: string; mine: boolean; since: number } | null = params.has('jam') ? { id: 'mockjam', token: 'M0ckJamT0ken', mine: params.get('jam') !== 'guest', since: Date.now() - 60_000 } : null
+  const jamNow = (): Jam | null => {
+    if (!jam) return null
+    const others = [
+      { id: 'mara', name: 'Mara', image: cover(1), host: !jam.mine },
+      { id: 'jonas', name: 'Jonas K.', image: null, host: false },
+      { id: 'lea', name: 'Lea', image: cover(4), host: false }
+    ].slice(0, Math.min(3, Math.floor((Date.now() - jam.since) / 6000) + (jam.mine ? 0 : 1)))
+    return { id: jam.id, token: jam.token, link: jamLink(jam.token), code: jamCode(jam.token), mine: jam.mine, members: [{ id: 'me', name: 'Du', image: cover(2), host: jam.mine }, ...others] }
+  }
+  let queuedCount = 0
   const likes = new Set([tracks[1].uri])
   /** Tracks per playlist. */
   const held: Record<string, Set<string>> = { 'spotify:playlist:mock1': new Set([tracks[0].uri]) }
@@ -129,7 +154,10 @@ export function createMockEngine(): Engine {
     moreTracks: (_uri, offset) => {
       const covered = Math.max(0, Math.min(STRETCH, LIST_TOTAL - offset))
       // Named after where they are in the list, so that a track shown twice or left out is plain to see.
-      const shown = tracks.slice(0, Math.max(0, covered - 2)).map((t, i) => ({ ...t, name: `${t.name} (${offset + i + 1})`, uid: `entry${offset + i}` }))
+      const shown = Array.from({ length: Math.max(0, covered - 2) }, (_, i) => {
+        const t = tracks[(offset + i) % tracks.length]
+        return { ...t, name: `${t.name} (${offset + i + 1})`, uid: `entry${offset + i}` }
+      })
       return later({ tracks: shown, covered })
     },
     artist: (uri) => later<ArtistPage>({ uri, name: 'Nova Lane', image: cover(4), topTracks: tracks.slice(0, 5), albums: [0, 1, 2, 3].map((i) => entity('album', i, `Album ${i + 1}`, String(2022 + i))) }),
@@ -142,7 +170,19 @@ export function createMockEngine(): Engine {
     },
     async queueAdd(uri) {
       const track = tracks.find((t) => t.uri === uri)
-      if (track) set({ queue: [track, ...state.queue] })
+      // Behind what was queued before, in front of the rest of the list, as Spotify does it.
+      const at = state.queue.filter((t) => t.queued).length
+      if (track) set({ queue: [...state.queue.slice(0, at), { ...track, uid: `q${++queuedCount}`, queued: true, provider: 'queue' }, ...state.queue.slice(at)] })
+    },
+    async queueMove(entry, place) {
+      await later(undefined)
+      const queue = rearranged(state.queue, entry, place)
+      if (!queue) throw new Error('Dieser Titel ist nicht mehr in der Warteschlange.')
+      set({ queue: queue.map((t) => (t.provider === 'queue' ? { ...t, queued: true } : t)) })
+    },
+    async queueInsert(uri, place) {
+      await api.queueAdd(uri)
+      if (place) await api.queueMove({ uri, uid: `q${queuedCount}`, provider: 'queue' }, place)
     },
     // `?nojump` makes every jump within the queue fail, the way Spotify not following one would.
     async skipTo(entry) {
@@ -153,6 +193,7 @@ export function createMockEngine(): Engine {
     },
     toggle: async () => set({ isPlaying: !state.isPlaying }),
     pause: async () => set({ isPlaying: false }),
+    resume: async () => set({ isPlaying: true }),
     next: async () => set({ track: state.queue[0] ?? state.track, queue: state.queue.slice(1), positionMs: 0, djSpeaking: false }),
     previous: async () => set({ positionMs: 0 }),
     seek: async (ms) => set({ positionMs: ms }),
@@ -167,14 +208,31 @@ export function createMockEngine(): Engine {
     likedRemove: async (uris) => uris.forEach((uri) => likes.delete(uri)),
     liked: (uris) => later(uris.map((uri) => likes.has(uri))),
     containing: (track, uris) => later(Object.fromEntries(uris.map((uri) => [uri, held[uri]?.has(track) === true]))),
+    jam: () => later(jamNow()),
+    async jamStart() {
+      await later(undefined)
+      jam ??= { id: 'mockjam', token: 'M0ckJamT0ken', mine: true, since: Date.now() }
+      return jamNow()!
+    },
+    async jamJoin(token) {
+      await later(undefined)
+      if (token === 'closed') throw new Error('Diesen Jam gibt es nicht mehr.')
+      jam = { id: 'theirs', token, mine: false, since: Date.now() - 60_000 }
+      return jamNow()!
+    },
+    async jamLeave() {
+      await later(undefined)
+      jam = null
+    },
     logout: async () => {}
   }
 
+  let autostart = false
   return {
     api,
     onState(handler) {
       stateHandlers.add(handler)
-      setTimeout(() => handler(state), 0)
+      setTimeout(() => handler(structuredClone(state)), 0)
       return () => stateHandlers.delete(handler)
     },
     onStatus(handler) {
@@ -189,6 +247,13 @@ export function createMockEngine(): Engine {
       close() {},
       miniPlayer: async () => {},
       setCloseToTray: async () => {},
+      jamInvitation: async (link) => {
+        await new Promise((done) => setTimeout(done, 400))
+        if (link.endsWith('/nowhere')) throw new Error('Dieser Link führt in keinen Jam.')
+        return 'Fr0mSh0rtLink'
+      },
+      autostart: async () => autostart,
+      setAutostart: async (enabled) => void (autostart = enabled),
       resetSession: async () => {},
       version: async () => 'Vorschau',
       // `?update` pretends a newer version is out.

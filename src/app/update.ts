@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { engine } from '../platform/engine'
-import { usePlayer } from './player'
+import { notify } from './player'
 import { useSettings } from './settings'
 
 const FIRST_CHECK_MS = 8000
@@ -26,7 +26,6 @@ export interface Update {
 
 /** Looks for a newer version of the app shortly after the start, then a few times a day, and when asked. */
 export function useUpdate(): Update {
-  const { notify } = usePlayer()
   const [found, setFound] = useState<string | null>(null)
   const [search, setSearch] = useState<Update['search']>('idle')
   const [installing, setInstalling] = useState(false)

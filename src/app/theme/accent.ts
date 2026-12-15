@@ -7,8 +7,24 @@ export function applyAccent(rgb: Rgb | null): void {
   else root.removeProperty('--accent')
 }
 
+/** Palettes already worked out. A cover comes round again whenever its track or album does. */
+const known = new Map<string, Promise<Rgb[] | null>>()
+const KNOWN_AT_MOST = 60
+
 /** The colours of a cover image, the dominant one first; null if the image cannot be read. */
 export function paletteOf(coverUrl: string): Promise<Rgb[] | null> {
+  let palette = known.get(coverUrl)
+  if (!palette) {
+    palette = readPalette(coverUrl)
+    if (known.size >= KNOWN_AT_MOST) known.delete(known.keys().next().value!)
+    known.set(coverUrl, palette)
+    // A picture that could not be read this time may be readable the next.
+    void palette.then((colors) => colors === null && known.delete(coverUrl))
+  }
+  return palette
+}
+
+function readPalette(coverUrl: string): Promise<Rgb[] | null> {
   return new Promise((resolve) => {
     const image = new Image()
     // Needed to read pixels of an image from Spotify's image host.

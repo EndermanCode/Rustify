@@ -1,9 +1,13 @@
 // Entry point of the script injected into Spotify's web player, before any of the page's own code runs.
 
 import { completeTrack, stateFromCluster } from '../core/mappers'
+import { news, type Told } from '../core/news'
 import { DJ_URI, EVENTS, type EngineStatus, type PlayerState, type RpcReply, type RpcRequest, type Track } from '../core/protocol'
-import { api, currentSong } from './api'
-import { installHooks, onChange, pruneElements, session, setLoggedIn } from './net'
+import { mergeTraces, socialTraces } from '../core/discover'
+import { api, currentSong, followJams } from './api'
+import { installHooks, onChange, onPushed, pageFetch, pruneElements, reached, session, sessionReady, setLoggedIn, sinceStart } from './net'
+import * as jams from './jam'
+import * as jamFollow from './jamFollow'
 import * as meta from './meta'
 import * as mutations from './mutations'
 import { selftest } from './selftest'
@@ -37,7 +41,7 @@ function start(): void {
   // Tells one run of this script from the next, so the UI notices when the page was loaded anew.
   const boot = crypto.randomUUID()
   /** Questions, as opposed to commands: answering one changes nothing about what is playing. */
-  const QUESTIONS: ReadonlySet<string> = new Set(['search', 'library', 'playlist', 'album', 'moreTracks', 'artist', 'lyrics', 'clip', 'liked', 'containing'])
+  const QUESTIONS: ReadonlySet<string> = new Set(['search', 'library', 'playlist', 'album', 'moreTracks', 'artist', 'lyrics', 'clip', 'liked', 'containing', 'jam'])
 
   const status = (): EngineStatus => ({
     // Any page other than the player itself is part of the login flow.
@@ -66,17 +70,31 @@ function start(): void {
     return next
   }
 
+  // Where the page started; it is sent elsewhere later, to answer questions.
+  const startedOn = location.pathname
+  let timed = false
   let lastStatus = ''
   function announceStatus(force = false): void {
     const current = status()
+    if (current.ready && !timed) {
+      timed = true
+      log('startup', { page: startedOn, ...reached, ready: sinceStart() })
+    }
     const key = JSON.stringify(current)
     if (!force && key === lastStatus) return
     lastStatus = key
     emit(EVENTS.status, current)
   }
-  const announceState = (): void => {
+  // The state is announced when something about it changed, or when the UI's idea of the position
+  // has drifted from the real one; see `news`.
+  let told: Told | null = null
+  const announceState = (always = false): void => {
     const current = state()
-    if (current) emit(EVENTS.state, current)
+    if (!current) return
+    const worth = news(always ? null : told, current)
+    if (!worth) return
+    told = worth
+    emit(EVENTS.state, current)
   }
 
   onChange('cluster', () => {
@@ -84,15 +102,22 @@ function start(): void {
     announceState()
   })
   onChange('status', () => announceStatus())
-  onChange('media', announceState)
+  onChange('media', () => announceState())
 
   let detailsTimer: ReturnType<typeof setTimeout> | undefined
   mutations.configure(log)
+  jams.configure(log)
+  followJams(log)
+  onPushed('command', jamFollow.heard)
+  onPushed('jam', (update) => {
+    jams.heard(update)
+    if (!jams.guest()) jamFollow.forget()
+  })
   meta.configure({
     // Several answers arrive close together; one update covers them.
     loaded() {
       clearTimeout(detailsTimer)
-      detailsTimer = setTimeout(announceState, 120)
+      detailsTimer = setTimeout(() => announceState(), 120)
     },
     problem: (status) => log('track details failed', { status })
   })
@@ -119,6 +144,9 @@ function start(): void {
     try {
       const method = api[request.method] as (...args: unknown[]) => Promise<unknown>
       if (typeof method !== 'function') throw new Error(`Unbekannter Befehl ${request.method}`)
+      // The UI shows what was playing last time before the player is there, and takes commands. They
+      // wait here until the player knows what is playing: what "play" has to do depends on it.
+      if (!QUESTIONS.has(request.method) && request.method !== 'logout') await sessionReady('state')
       reply.result = await method(...request.args)
     } catch (err) {
       reply.ok = false
@@ -126,8 +154,9 @@ function start(): void {
       log('rpc failed', { method: request.method, error: reply.error })
     }
     emit(EVENTS.reply, reply)
-    // Show the effect of a command without waiting for the next regular update.
-    if (!QUESTIONS.has(request.method)) setTimeout(announceState, 150)
+    // Show the effect of a command without waiting for the next regular update. Said even if nothing
+    // changed: the UI shows play and pause before Spotify confirms, and has to hear when it was wrong.
+    if (!QUESTIONS.has(request.method)) setTimeout(() => announceState(true), 150)
   }
 
   // The Tauri bridge appears shortly after this script starts.
@@ -140,9 +169,13 @@ function start(): void {
       events.listen<RpcRequest>(EVENTS.call, (event) => void handle(event.payload)),
       events.listen(EVENTS.hello, () => {
         announceStatus(true)
-        announceState()
+        announceState(true)
       })
-    ]).finally(() => announceStatus(true))
+    ]).finally(() => {
+      // Whatever was announced before this point went nowhere: the bridge was not there yet.
+      announceStatus(true)
+      announceState(true)
+    })
     if (FLAGS.includes('selftest') && onPlayer) void selftest(log, () => status().ready)
     if (FLAGS.includes('probe') && onPlayer) setTimeout(() => void probe(), 15_000)
   }, 100)
@@ -170,6 +203,25 @@ function start(): void {
       }
     }
     log('probe', out)
+    log('probe social', await social())
+  }
+
+  // Messages and friends are not part of the web player, so the page never shows how they are asked
+  // for. This records what its scripts mention of them, and whether the friends service answers this
+  // session: status codes and names of fields only, nobody's name and nothing anyone wrote.
+  async function social(): Promise<Record<string, unknown>> {
+    const urls = mutations.scriptUrls()
+    const read = await Promise.all(urls.map((url) => mutations.scriptText(url).then(socialTraces, () => null)))
+    const out: Record<string, unknown> = { scripts: urls.length, unread: read.filter((traces) => !traces).length, ...mergeTraces(read.filter((traces) => !!traces)) }
+    try {
+      if (!session.spHeaders) throw new Error('no session')
+      const res = await pageFetch(`${session.spclient ?? 'https://spclient.wg.spotify.com'}/presence-view/v1/buddylist`, { headers: session.spHeaders, signal: AbortSignal.timeout(10_000) })
+      const friends: unknown = res.ok ? (await res.json())?.friends : undefined
+      out.buddylist = { status: res.status, friends: Array.isArray(friends) ? friends.length : null, fields: Array.isArray(friends) ? Object.keys(friends[0] ?? {}) : [] }
+    } catch (err) {
+      out.buddylist = String(err)
+    }
+    return out
   }
 
   // Diagnostics for the licence problem: every track change with how long the track ran, and the running

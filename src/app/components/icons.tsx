@@ -71,12 +71,21 @@ export const GearIcon = icon(
 export const ChevronLeftIcon = icon(<path {...stroke} d="m14.500 5.500-6.500 6.500 6.500 6.500" />)
 export const ChevronRightIcon = icon(<path {...stroke} d="m9.500 5.500 6.500 6.500-6.500 6.500" />)
 export const ChevronDownIcon = icon(<path {...stroke} d="m5.500 9 6.500 6.500L18.500 9" />)
+export const CloseIcon = icon(<path {...stroke} d="m6.500 6.500 11 11M17.500 6.500l-11 11" />)
 export const MoreIcon = icon(
   <>
     <circle cx="5.500" cy="12" r="1.700" />
     <circle cx="12" cy="12" r="1.700" />
     <circle cx="18.500" cy="12" r="1.700" />
   </>
+)
+/** Two people: listening together. */
+export const JamIcon = icon(
+  <g {...stroke}>
+    <circle cx="9" cy="8.500" r="3.100" />
+    <path d="M3.200 19c.400-3.200 2.700-5.200 5.800-5.200s5.400 2 5.800 5.200" />
+    <path d="M15.300 5.700a3.100 3.100 0 0 1 0 5.600M17.600 14.300c1.900.700 3 2.400 3.300 4.700" />
+  </g>
 )
 export const DevicesIcon = icon(
   <g {...stroke}>
@@ -113,6 +122,13 @@ export const MiniPlayerIcon = icon(
 )
 export const ExpandIcon = icon(<path {...stroke} d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />)
 export const QueueAddIcon = icon(<path {...stroke} d="M4 7h11M4 12h7M4 17h7M17 12v7M13.500 15.500h7" />)
+export const InfoIcon = icon(
+  <>
+    <circle {...stroke} cx="12" cy="12" r="8.750" />
+    <path {...stroke} d="M12 11v5.500" />
+    <circle cx="12" cy="7.700" r="1.150" />
+  </>
+)
 export const PlusCircleIcon = icon(
   <g {...stroke}>
     <circle cx="12" cy="12" r="8.5" />

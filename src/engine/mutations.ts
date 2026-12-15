@@ -23,20 +23,26 @@ export function configure(log: (message: string, data?: unknown) => void): void 
   report = log
 }
 
-/** Reads the operation hashes out of the page's scripts that have not been looked at yet. */
-async function scan(): Promise<void> {
-  lastScan = Date.now()
+/** Addresses of the scripts the page has loaded so far. */
+export function scriptUrls(): string[] {
   const urls = new Set<string>()
   for (const script of document.querySelectorAll<HTMLScriptElement>('script[src]')) urls.add(script.src)
   for (const entry of performance.getEntriesByType('resource')) if (/\.js(\?|$)/.test(entry.name)) urls.add(entry.name)
-  const fresh = [...urls].filter((url) => !scanned.has(url) && /^https:\/\/[^/]*(spotifycdn\.com|spotify\.com|scdn\.co)\//.test(url))
+  return [...urls].filter((url) => /^https:\/\/[^/]*(spotifycdn\.com|spotify\.com|scdn\.co)\//.test(url))
+}
+
+/** The text of one of the page's scripts. The browser already has these files; this reads them from its cache. */
+export const scriptText = async (url: string): Promise<string> => (await pageFetch(url, { cache: 'force-cache' })).text()
+
+/** Reads the operation hashes out of the page's scripts that have not been looked at yet. */
+async function scan(): Promise<void> {
+  lastScan = Date.now()
+  const fresh = scriptUrls().filter((url) => !scanned.has(url))
   await Promise.all(
     fresh.map(async (url) => {
       scanned.add(url)
       try {
-        // The browser already has these files; this reads them from its cache.
-        const text = await (await pageFetch(url, { cache: 'force-cache' })).text()
-        for (const match of text.matchAll(DEFINITION)) hashes.set(match[1], match[2])
+        for (const match of (await scriptText(url)).matchAll(DEFINITION)) hashes.set(match[1], match[2])
       } catch {
         /* a script that cannot be read simply contributes nothing */
       }

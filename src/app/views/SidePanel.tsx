@@ -1,54 +1,69 @@
 // A panel of the user's choice on the right of the browsing views, for windows wide enough to spare
 // the room: the queue, the lyrics or the cover of what is playing.
 
-import { DJ_URI, upcoming, type PlayerState } from '../../core/protocol'
-import { useEngineData } from '../player'
+import { DJ_URI } from '../../core/protocol'
+import { keyed } from '../../core/share'
+import { useEngineData, usePlayback, usePlayerValue, useTrack } from '../player'
 import type { Settings } from '../settings'
-import { Cover, LyricsView, QueueRow } from './NowPlaying'
+import { useDragging } from '../queueDrag'
+import { Cover, LyricsView, QueueList, QueueRow } from './NowPlaying'
 
 export const PANEL_TITLE: Record<Exclude<Settings['sidePanel'], 'off'>, string> = { queue: 'Warteschlange', lyrics: 'Lyrics', cover: 'Läuft gerade' }
 
-function PanelLyrics({ uri, position }: { uri: string; position: number }) {
+function PanelLyrics({ uri }: { uri: string }) {
   const lyrics = useEngineData(`lyrics:${uri}`, (api) => api.lyrics(uri))
-  return <LyricsView lyrics={lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} position={position} />
+  return <LyricsView lyrics={lyrics.status === 'ready' ? lyrics.data : lyrics.status === 'loading' ? 'loading' : null} />
 }
 
-export function SidePanel({ kind, state, position }: { kind: Exclude<Settings['sidePanel'], 'off'>; state: PlayerState; position: number }) {
-  const track = state.track!
-  // A track whose title has not arrived yet would be an empty row; it joins the list once it has one.
-  const next = upcoming(state).filter((t) => t.name)
-  const upNext = (limit: number) => (
+function UpNext({ limit, droppable }: { limit: number; droppable?: boolean }) {
+  const next = usePlayerValue((data) => data.upNext)
+  const dj = usePlayback((state) => state?.contextUri === DJ_URI)
+  const bringing = useDragging() === 'insert'
+  // Where tracks can be dropped, the list is there even while it is empty.
+  const shown = next.length > 0 || (droppable && bringing)
+  return (
     <>
-      {state.contextUri === DJ_URI && <p className="queue-note">Der nächste Titel bleibt eine Überraschung.</p>}
-      {next.length > 0 && (
+      {dj && <p className="queue-note">Der nächste Titel bleibt eine Überraschung.</p>}
+      {shown && <h2>Als Nächstes</h2>}
+      {droppable ? (
         <>
-          <h2>Als Nächstes</h2>
+          <QueueList tracks={next.slice(0, limit)} scroller=".panel-scroll" />
+          {bringing && next.length === 0 && <p className="queue-hint">Hier ablegen</p>}
+        </>
+      ) : (
+        next.length > 0 && (
           <ul>
-            {next.slice(0, limit).map((t, i) => (
-              <QueueRow key={`${t.uid ?? t.uri}-${i}`} track={t} />
+            {keyed(next.slice(0, limit)).map(([key, track]) => (
+              <QueueRow key={key} track={track} />
             ))}
           </ul>
-        </>
+        )
       )}
     </>
   )
+}
+
+export function SidePanel({ kind }: { kind: Exclude<Settings['sidePanel'], 'off'> }) {
+  const track = useTrack()
+  const djSpeaking = usePlayback((state) => state?.djSpeaking ?? false)
+  if (!track) return null
 
   return (
     // Keyed by its kind, so choosing another one in the settings brings it in afresh.
-    <aside key={kind} className={`panel panel-${kind} material-thick`} aria-label={PANEL_TITLE[kind]}>
+    <aside key={kind} className={`panel panel-${kind} material-thick material-still`} aria-label={PANEL_TITLE[kind]}>
       {kind === 'queue' && (
         <div className="panel-scroll">
           <h2>Läuft gerade</h2>
           <ul>
             <QueueRow track={track} active />
           </ul>
-          {upNext(50)}
+          <UpNext limit={50} droppable />
         </div>
       )}
       {kind === 'lyrics' && (
         <>
           <h2>Lyrics</h2>
-          {state.djSpeaking ? <LyricsView lyrics={null} position={position} none="DJ Ben spricht gerade." /> : <PanelLyrics uri={track.uri} position={position} />}
+          {djSpeaking ? <LyricsView lyrics={null} none="DJ Ben spricht gerade." /> : <PanelLyrics uri={track.uri} />}
         </>
       )}
       {kind === 'cover' && (
@@ -62,7 +77,7 @@ export function SidePanel({ kind, state, position }: { kind: Exclude<Settings['s
               {track.artists}
             </p>
           </div>
-          {upNext(20)}
+          <UpNext limit={20} />
         </div>
       )}
     </aside>

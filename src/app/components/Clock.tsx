@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useSettings } from '../settings'
+import { everyVisible } from '../visible'
 
 const date = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })
 const two = (n: number): string => String(n).padStart(2, '0')
@@ -23,10 +24,18 @@ function Digits({ value, className }: { value: number; className?: string }) {
 export function Clock({ preview }: { preview?: boolean }) {
   const { clockStyle, clockSize, clockSeconds, clockDate } = useSettings()
   const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000)
-    return () => clearInterval(t)
-  }, [])
+  // Follows the seconds only while the window is drawn. Asked four times a second, so that it never
+  // shows a second late; it is drawn again only when what it shows changed.
+  useEffect(
+    () =>
+      everyVisible(250, () =>
+        setNow((was) => {
+          const now = new Date()
+          return Math.floor(now.getTime() / 1000) === Math.floor(was.getTime() / 1000) ? was : now
+        })
+      ),
+    []
+  )
 
   return (
     <div className={`clock clock-${clockStyle} clock-size-${preview ? 'preview' : clockSize}`}>
