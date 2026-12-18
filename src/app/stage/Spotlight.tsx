@@ -7,6 +7,7 @@ import { activeIndex } from '../../core/lrc'
 import { DJ_URI, type Track } from '../../core/protocol'
 import { Clock } from '../components/Clock'
 import { NoteIcon } from '../components/icons'
+import { SoftImage } from '../components/SoftImage'
 import { LikeButton } from '../components/LikeButton'
 import { Equalizer } from '../components/lists'
 import { REDUCED_MOTION } from '../motion'
@@ -42,7 +43,7 @@ function Backdrop({ cover, clip, playing, onClipFail }: BackdropProps) {
   return (
     <div className="spot-backdrop" aria-hidden="true">
       {layers.map((layer) => (
-        <img key={layer.key} className="spot-cover" src={layer.item} alt="" draggable={false} />
+        <SoftImage key={layer.key} className="spot-cover" src={layer.item} blur={18} tone="saturate(1.35) brightness(0.72)" />
       ))}
       {clip && <SpotVideo clip={clip} video={video} onClipFail={onClipFail} />}
       <div className="spot-shade" />
@@ -162,7 +163,7 @@ export function Spotlight({ clip, onClipFail }: { clip: string | null; onClipFai
   const sung = lines && index >= 0 ? lines[index].text.trim() : null
 
   return (
-    <div className={`stage spotlight lyrics-${settings.lyricSize}${sung !== null ? ' is-singing' : ''}${REDUCED_MOTION.matches ? '' : ' is-moving'}`} data-playing={isPlaying}>
+    <div className={`stage spotlight lyrics-${settings.lyricSize}${sung !== null ? ' is-singing' : ''}${REDUCED_MOTION.matches ? '' : ' is-moving'}`} data-playing={isPlaying} data-clip={clip ? '' : undefined}>
       <Backdrop cover={track.cover} clip={clip} playing={isPlaying} onClipFail={onClipFail} />
       {settings.showClock && (
         <div className="spot-clock">

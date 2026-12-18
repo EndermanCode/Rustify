@@ -80,6 +80,8 @@ Einstellungen, Bibliothek, die zuletzt geöffneten Listen, der zuletzt gespielte
 
 Die großen Flächen (Sidebar, Ansicht, Leiste rechts) liegen nur über dem Hintergrund, und der ist das schon bis zur Unkenntlichkeit weichgezeichnete Cover. Sie zeichnen ihn deshalb nicht noch einmal weich (`.material-still` in `styles.css`): Das wäre das Teuerste, was das Fenster zeichnet, und nicht zu sehen. Nur über einem eigenen Hintergrundbild (`data-bg="image"` am Wurzelelement, gesetzt in `components/Background.tsx`) bekommen sie die Unschärfe. Der Player, Menüs, Einstellungen und Meldungen liegen über Inhalt und behalten sie immer.
 
+Weichgezeichnete Cover (Hintergrund des Fensters, Spotlight) sind kein CSS-`filter`, sondern werden einmal klein in ein Canvas gezeichnet und gestreckt (`components/SoftImage.tsx`). Ein `filter: blur()` über das ganze Fenster rechnet die GPU bei jedem Bild neu, in dem sich darüber etwas bewegt – in Spotlight wäre das mit dem langsamen Schwenk des Covers 60-mal pro Sekunde. In Spotlight frosten Warteschlange und Leiste deshalb auch nur über einem Clip, und ganz aufgestiegen verdeckt Spotlight das Fenster, das dahinter dann gar nicht gezeichnet wird.
+
 ### Laden von Listen
 
 Die Engine fragt Spotify so, wie sie es der Seite abgeschaut hat: Sie merkt sich deren letzte Anfrage je Art („Vorlage“) und wiederholt sie mit anderen Angaben. Kennt sie für eine Art noch keine Vorlage, schickt sie die Seite an die passende Adresse und nimmt deren eigene Antwort – das dauert Sekunden. Damit das selten nötig ist:

@@ -78,6 +78,9 @@ export function LedBackdrop({ cover, video, moving }: BackdropProps) {
       const dx = clip || !moving ? 0 : (Math.sin(t * 0.11) * (w - cols)) / 2
       const dy = clip || !moving ? 0 : (Math.cos(t * 0.07) * (h - rows)) / 2
       ctx.imageSmoothingQuality = 'high'
+      // Livelier colours, applied to the handful of pixels here rather than as a CSS filter over the
+      // whole stretched wall, which the GPU would run again with every repaint.
+      ctx.filter = 'saturate(1.25) contrast(1.15)'
       ctx.drawImage(source, (cols - w) / 2 + dx, (rows - h) / 2 + dy, w, h)
     }
     paint()

@@ -11,6 +11,12 @@
   background: #000;
 }
 
+/* Fully risen, Spotlight covers the whole window, so what lies behind it is not drawn at all; a list
+   with a playing equalizer in it would otherwise keep the GPU composing frames nobody sees. */
+:root:has(.sheet[data-state='open'] .spotlight) :is(.shell, .background) {
+  visibility: hidden;
+}
+
 .spot-backdrop {
   position: absolute;
   inset: 0;
@@ -19,14 +25,16 @@
 }
 
 /* A cover is small for a whole window; softened, it reads as light and colour rather than as a blurry
-   picture. While music plays it drifts slowly, the way a camera would. */
+   picture. While music plays it drifts slowly, the way a camera would. It is softened once, in a small
+   canvas (components/SoftImage.tsx): as a CSS filter the GPU would blur the whole window again with
+   every frame of the drift. */
 .spot-cover {
   position: absolute;
   inset: -8%;
+  display: block;
   width: 116%;
   height: 116%;
   object-fit: cover;
-  filter: blur(18px) saturate(1.35) brightness(0.72);
   animation: spot-cover-in 0.9s var(--ease) backwards;
 }
 
@@ -165,7 +173,6 @@
   max-height: calc(100% - var(--titlebar) - 128px);
   padding: 14px 8px 0;
   border-radius: var(--radius-lg);
-  backdrop-filter: var(--material-blur);
   mask-image: none;
   animation: spot-card-in 0.6s var(--ease) 0.1s backwards;
 }
@@ -428,9 +435,20 @@ button.spot-card:active {
   color: var(--tint);
 }
 
-/* With the picture behind it the dock is narrower, and frosted again: there is something to frost. */
+/* With the picture behind it the dock is narrower. */
 .sheet[data-state='open']:has(.spotlight) ~ .dock .transport {
   width: min(940px, 100vw - 48px);
+}
+
+/* Behind the queue and the dock lies the softened cover: frosting that once more would cost a blur
+   pass with every frame of its drift and show nothing new. Only a clip is sharp, and only over a clip
+   do they frost. */
+.spotlight .spot-queue {
+  backdrop-filter: none;
+}
+
+.spotlight[data-clip] .spot-queue,
+.sheet[data-state='open']:has(.spotlight[data-clip]) ~ .dock .transport {
   backdrop-filter: var(--material-blur);
 }
 

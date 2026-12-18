@@ -1,5 +1,11 @@
 import { useEffect, useMemo } from 'react'
 import { useCrossfade } from '../presence'
+import { SoftImage } from './SoftImage'
+
+/** The softened cover, as it was a CSS filter; with less colour for someone who asked for less transparency. */
+const COVER_BLUR = 80
+const LESS_TRANSPARENCY = window.matchMedia('(prefers-reduced-transparency: reduce)')
+const coverTone = (): string => (LESS_TRANSPARENCY.matches ? 'saturate(1.1) brightness(0.3)' : 'saturate(1.6) brightness(0.36)')
 
 interface Props {
   cover: string | null
@@ -24,7 +30,7 @@ export function Background({ cover, image }: Props) {
     <div className="background" aria-hidden="true">
       {layers.map((layer) => (
         <div key={layer.key} className={`bg-layer bg-${layer.item.kind}`}>
-          <img src={layer.item.src} alt="" draggable={false} />
+          {layer.item.kind === 'cover' ? <SoftImage src={layer.item.src} blur={COVER_BLUR} tone={coverTone()} /> : <img src={layer.item.src} alt="" draggable={false} />}
         </div>
       ))}
       <div className="bg-shade" />

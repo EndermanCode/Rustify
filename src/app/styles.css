@@ -372,15 +372,17 @@ img {
   animation: fade-in 1.2s ease both;
 }
 
-.bg-layer img {
+.bg-layer img,
+.bg-layer canvas {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-/* The hall is dark; of the cover only its colour is left, hanging in the air. */
-.bg-cover img {
-  filter: blur(80px) saturate(1.6) brightness(0.36);
+/* The hall is dark; of the cover only its colour is left, hanging in the air. It is softened once,
+   in a small canvas (components/SoftImage.tsx), not by a filter the GPU would run again and again. */
+.bg-cover canvas {
   transform: scale(1.4);
 }
 
@@ -2987,10 +2989,6 @@ button.queue-row:active {
 @media (prefers-reduced-transparency: reduce) {
   .art-glow {
     display: none;
-  }
-
-  .bg-cover img {
-    filter: blur(80px) saturate(1.1) brightness(0.3);
   }
 }
 
