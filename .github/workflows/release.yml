@@ -50,6 +50,16 @@ jobs:
           npm run typecheck
           npm test
 
+      # Die Hülle bettet Oberfläche und Engine-Skript ein, deshalb müssen die zuerst da sein. Von den Abhängigkeiten
+      # wird ein unoptimierter Stand gebaut, der vom Installer getrennt ist; der rust-cache behält beide.
+      - name: Rust-Tests
+        run: |
+          npm run build:ui
+          cargo test --workspace --manifest-path src-tauri/Cargo.toml
+        env:
+          # Ohne Angaben für den Debugger baut und linkt es spürbar schneller.
+          CARGO_PROFILE_DEV_DEBUG: 0
+
       # Jedes Release bekommt die nächste Nummer; sie gilt nur für diesen Build und wird nicht eingecheckt.
       - name: Version festlegen
         id: version

@@ -11,6 +11,7 @@
     "build:ui": "npm run build:engine && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "functest": "npm run build:ui && node scripts/functest.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

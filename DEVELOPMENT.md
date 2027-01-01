@@ -2,9 +2,9 @@
 
 Eigener Desktop-Player für Spotify, der sich wie ein Konzert anfühlen soll: Now Playing ist eine Bühne mit LED-Leinwand, Setlist, synchronen Lyrics und Uhr. Dazu Suche, Bibliothek, Playlists, Alben und Künstlerseiten.
 
-Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne Client-ID.
+Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne eigene Client-ID.
 
-> **Stand:** Oberfläche, Datenabruf, Befehle und Installer sind fertig. Dass Spotify der App zeitweise die Wiedergabe-Lizenzen verweigert, lässt sich von der App aus nicht verhindern; sie begrenzt den Schaden und bietet die Abhilfe direkt an (siehe „Bekannte Probleme“).
+> **Stand:** Oberfläche, Hülle und Installer sind fertig. Die eigene Engine in Rust ist neu, der Standard und **noch nicht gegen Spotify selbst erprobt**: Geprüft ist sie nur mit Tests, die ohne Konto auskommen. Der bisherige Weg über Spotifys Web-Player bleibt deshalb wählbar. Dass Spotify dem Web-Player der App zeitweise die Wiedergabe-Lizenzen verweigert, lässt sich von der App aus nicht verhindern; sie begrenzt den Schaden und bietet die Abhilfe direkt an (siehe „Bekannte Probleme“).
 
 ## Funktionen
 
@@ -28,18 +28,40 @@ Die App meldet sich ganz normal bei Spotify an – ohne Developer-Konto und ohne
 
 ## Wie es funktioniert
 
-Die App ist eine Tauri-2-Anwendung (Rust) mit zwei Fenstern:
+Die App ist eine Tauri-2-Anwendung. Sie besteht aus drei Teilen:
 
-- **Hauptfenster:** die eigene React-Oberfläche.
+- **Hülle** (`src-tauri/src`, Rust): Fenster, Infobereich, Speicher, Updates und die Vermittlung zwischen den beiden anderen.
+- **Oberfläche** (`src/app`): eine React-Oberfläche, die von der Webview des Systems gezeichnet wird (unter Windows WebView2). Das gilt mit jeder Engine; in Rust ist alles, was darunter liegt.
+- **Engine:** spricht mit Spotify, macht den Ton und führt Befehle aus. Davon gibt es zwei, die dasselbe Protokoll sprechen (`src/core/protocol.ts`, in Rust `src-tauri/engine/src/protocol.rs`). Die Oberfläche merkt nur an `status.native`, welche läuft, und braucht das allein für Anmeldung und Abmeldung.
+
+Welche Engine startet, steht in den Einstellungen (`engine: 'native' | 'web'`, Standard `native`; Einstellungen → Konto). Die Hülle liest das beim Start (`src-tauri/src/native.rs`), ein Wechsel startet die App deshalb neu (`app_restart`) – erst wenn die Einstellung auf der Platte ist (`saveNow` in `src/platform/kept.ts`). `RUSTIFY_ENGINE=web` oder `RUSTIFY_ENGINE=native` entscheidet für einen Lauf, egal was eingestellt ist.
+
+### Die eigene Engine (Standard)
+
+Eine eigene Crate (`src-tauri/engine`), die nichts von Tauri weiß: Die Hülle gibt ihr einen `Listener` für Neuigkeiten und reicht ihr die Aufrufe der Oberfläche beim Namen. Es gibt kein zweites Fenster und keine Webseite. Grundlage ist [librespot](https://github.com/librespot-org/librespot) (MIT-Lizenz), das sich bei Spotify als Connect-Gerät anmeldet, die Titel lädt, entschlüsselt und ausgibt; geänderte Teile davon liegen in `src-tauri/vendor`.
+
+- `playback`: Anmeldung, Verbindung, Ton und alles, was das Laufende ändert – hier oder auf einem anderen Gerät.
+- `catalog`: alles Übrige, also Suche, Bibliothek, Listen, Lyrics, Lieblingssongs, Playlists, Jams.
+
+Die Anmeldung läuft im Browser des Benutzers: `engine_visible(true)` öffnet sie, und nur auf Knopfdruck. Was nicht klappt, steht in `status.problem`; die Oberfläche zeigt es im Anmeldebildschirm und, solange jemand angemeldet ist, aber keine Verbindung steht, als kleine Meldung über der Leiste. librespot verlangt **Spotify Premium**.
+
+**Nicht erprobt:** Ob Anmeldung, Ton, Connect und die inoffiziellen Abfragen gegen Spotify selbst funktionieren, ist noch offen. Was unten über Lizenz-Sperre, Start und „Vorlagen“ steht, betrifft nur den Web-Player.
+
+### Der Web-Player als Engine
+
+Der bisherige Weg, für den Fall, dass die eigene Engine nicht funktioniert. Die App hat dann ein zweites Fenster:
+
 - **Engine-Fenster (unsichtbar):** Spotifys offizieller Web-Player `open.spotify.com` in Microsofts WebView2. Er übernimmt Login, Kopierschutz und Ton und wird nur zum Anmelden sichtbar.
 
 Ein in das Engine-Fenster eingefügtes Skript beobachtet den Datenverkehr der Seite und spricht dieselben internen Schnittstellen an wie sie: den geteilten Wiedergabe-Status (inklusive Queue), die GraphQL-Abfragen für Suche und Bibliothek, die Player-Befehle und die Lyrics.
 
-Zwischen den Fenstern vermittelt die Rust-Hülle (`src-tauri/src/hub.rs`). Die Engine meldet ihren Status und – nur wenn sich etwas geändert hat (`src/core/news.ts`) – was gerade läuft; die Hülle merkt sich beides, reicht es nummeriert an die Oberfläche weiter und gibt es einer Oberfläche, die erst später startet, auf Nachfrage sofort. Fragen und Befehle der Oberfläche gehen als `engine_call` an die Hülle: Sie vergibt die Nummer, schickt den Aufruf ans Engine-Skript, wartet auf die Antwort (20 s, beim Start 45 s) und hält Aufrufe zurück, bis die Engine zuhört. Die Befehle aus dem Infobereich nehmen denselben Weg, und der Tooltip dort nennt den laufenden Titel.
+### Die Vermittlung
+
+Zwischen Oberfläche und Engine vermittelt die Rust-Hülle (`src-tauri/src/hub.rs`). Die Engine meldet ihren Status und – nur wenn sich etwas geändert hat (`src/core/news.ts`) – was gerade läuft; die Hülle merkt sich beides, reicht es nummeriert an die Oberfläche weiter und gibt es einer Oberfläche, die erst später startet, auf Nachfrage sofort. Fragen und Befehle der Oberfläche gehen als `engine_call` an die Hülle: Sie vergibt die Nummer, schickt den Aufruf an die Engine, wartet auf die Antwort (20 s, beim Start 45 s) und hält Aufrufe zurück, bis die Engine zuhört. Was länger als 45 s liegen blieb, wird nicht mehr ausgeführt. Die Befehle aus dem Infobereich nehmen denselben Weg, und der Tooltip dort nennt den laufenden Titel.
 
 ### Der Start
 
-Bereit ist der Player, sobald Spotifys Seite im Engine-Fenster ihr Token hat, sich als Gerät gemeldet hat und den Wiedergabe-Status kennt. Das dauert einige Sekunden und liegt größtenteils bei Spotify. Die App sorgt dafür, dass nichts dazukommt:
+Mit dem Web-Player: Bereit ist der Player, sobald Spotifys Seite im Engine-Fenster ihr Token hat, sich als Gerät gemeldet hat und den Wiedergabe-Status kennt. Das dauert einige Sekunden und liegt größtenteils bei Spotify. Die App sorgt dafür, dass nichts dazukommt:
 
 - Das Engine-Fenster entsteht vor dem eigenen, damit Spotifys Seite so früh wie möglich lädt.
 - Was die Oberfläche in dieser Zeit fragt oder befiehlt, wartet in der Engine, bis die Seite so weit ist (`sessionReady` in `src/engine/net.ts`, höchstens 20 s nach dem Laden der Seite), statt zu scheitern oder die ladende Seite woandershin zu schicken.
@@ -74,7 +96,7 @@ Wer im Jam ist, wird alle fünf Sekunden nachgefragt, solange einer läuft und d
 
 ### Was die App behält
 
-Einstellungen, Bibliothek, die zuletzt geöffneten Listen, der zuletzt gespielte Titel samt Warteschlange und das Hintergrundbild liegen als Dateien im Datenordner der App (`src-tauri/src/store.rs`; unter Windows `%APPDATA%\local.spotifyreskin.app`). Die Oberfläche holt sie einmal, bevor sie etwas zeichnet (`src/platform/kept.ts`), und schreibt Änderungen über Befehle zurück. Im Browser-Speicher des Fensters liegt nichts mehr: Den teilt sich die Oberfläche mit Spotifys Seite, und „Sitzung zurücksetzen“ leert ihn. Was eine ältere Version dort abgelegt hat, wird beim ersten Start einmalig übernommen. Die Browser-Vorschau benutzt weiter den Browser-Speicher.
+Einstellungen, Bibliothek, die zuletzt geöffneten Listen, der zuletzt gespielte Titel samt Warteschlange und das Hintergrundbild liegen als Dateien im Datenordner der App (`src-tauri/src/store.rs`; unter Windows `%APPDATA%\local.spotifyreskin.app`). Die Oberfläche holt sie einmal, bevor sie etwas zeichnet (`src/platform/kept.ts`), und schreibt Änderungen über Befehle zurück, eine nach der anderen: Die Hülle bearbeitet mehrere Befehle gleichzeitig, und der ältere Stand könnte sonst den neueren überschreiben. Im Browser-Speicher des Fensters liegt nichts mehr: Den teilt sich die Oberfläche mit Spotifys Seite, und „Sitzung zurücksetzen“ leert ihn. Was eine ältere Version dort abgelegt hat, wird beim ersten Start einmalig übernommen. Die Browser-Vorschau benutzt weiter den Browser-Speicher.
 
 ### Glasflächen
 
@@ -84,7 +106,7 @@ Weichgezeichnete Cover (Hintergrund des Fensters, Spotlight) sind kein CSS-`filt
 
 ### Laden von Listen
 
-Die Engine fragt Spotify so, wie sie es der Seite abgeschaut hat: Sie merkt sich deren letzte Anfrage je Art („Vorlage“) und wiederholt sie mit anderen Angaben. Kennt sie für eine Art noch keine Vorlage, schickt sie die Seite an die passende Adresse und nimmt deren eigene Antwort – das dauert Sekunden. Damit das selten nötig ist:
+Mit dem Web-Player fragt die Engine Spotify so, wie sie es der Seite abgeschaut hat: Sie merkt sich deren letzte Anfrage je Art („Vorlage“) und wiederholt sie mit anderen Angaben. Kennt sie für eine Art noch keine Vorlage, schickt sie die Seite an die passende Adresse und nimmt deren eigene Antwort – das dauert Sekunden. Damit das selten nötig ist:
 
 - Vorlagen überleben den Neustart (im Speicher der Engine-Seite, ohne Zugangsdaten). Eine veraltete scheitert, dann zeigt die Seite sie wie bisher neu.
 - Eine Abfrage hat ein Zeitlimit und wird bei Netzwerkfehlern, 429 und 5xx bis zu zweimal wiederholt, bevor der Umweg über die Seite kommt.
@@ -118,9 +140,10 @@ npm run dev
 | `npm run build` | Installer bauen (NSIS-Setup, siehe unten) |
 | `npm run typecheck` | TypeScript prüfen |
 | `npm test` | Unit-Tests (Vitest) |
-| `cargo test` | Rust-Tests der Hülle (Speicher, Vermittlung, Update), in `src-tauri`; braucht vorher `npm run build:ui`, weil die Hülle Oberfläche und Engine-Skript einbettet |
+| `npm run functest` | Funktionstest: baut die Oberfläche und bedient sie in einem echten Browser mit der Beispiel-Engine – Wiedergabe, Suche, Listen, Warteschlange, Menüs, Einstellungen, Jam, Anmeldung, Fehlerfälle, Tastenkürzel (`scripts/functest.mjs`, rund 30 Sekunden). Einzelne Prüfungen: `node scripts/functest.mjs queue search`. Braucht Playwright mit Chromium; das ist keine Abhängigkeit des Projekts und läuft nicht im CI |
+| `cargo test --workspace` | Rust-Tests der Hülle (Speicher, Vermittlung, Kurzlinks, Update) und der eigenen Engine, in `src-tauri`; braucht vorher `npm run build:ui`, weil die Hülle Oberfläche und Engine-Skript einbettet |
 
-Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?login`, `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings` (auch mit Tab: `?settings=look`, `stage`, `app`, `account`, `keys`), `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?jam` (in einem eigenen Jam, `?jam=guest` in einem fremden; weitere Leute kommen nach und nach dazu), `?jampanel` (Jam-Fenster offen), `?nojump` (Sprünge in der Warteschlange scheitern), `?many` (40 weitere Playlists in der Bibliothek; `?many=1500` nennt die Zahl), `?tracks=1000` (jede Liste ist so lang), `?slow=2000` (jede Antwort braucht so lange), `?flaky` (jede zweite Abfrage scheitert), `?offline` (alle scheitern).
+Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?native` (tut so, als liefe die eigene Engine; ohne den Schalter der Web-Player), `?login` (abgemeldet; mit `?native&login` klappt die Anmeldung nach ein paar Sekunden), `?nologin` (die Anmeldung lässt sich nicht öffnen), `?waiting` (niemand weiß, ob jemand angemeldet ist), `?problem` oder `?problem=<Text>` (keine Verbindung, mit diesem Grund), `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings` (auch mit Tab: `?settings=look`, `stage`, `app`, `account`, `keys`), `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?jam` (in einem eigenen Jam, `?jam=guest` in einem fremden; weitere Leute kommen nach und nach dazu), `?jampanel` (Jam-Fenster offen), `?nojump` (Sprünge in der Warteschlange scheitern), `?many` (40 weitere Playlists in der Bibliothek; `?many=1500` nennt die Zahl), `?tracks=1000` (jede Liste ist so lang), `?slow=2000` (jede Antwort braucht so lange), `?flaky` (jede zweite Abfrage scheitert), `?offline` (alle scheitern), `?lag=500` (Befehle wirken erst nach so vielen Millisekunden), `?refuse` (Befehle scheitern).
 
 **Die echte Hülle ohne Spotify:** `RUSTIFY_ENGINE_FAKE=1 npm run dev` setzt in einem Entwicklungs-Build statt Spotifys Seite einen Ersatz ins Engine-Fenster (`src/platform/fakeEngine.ts`): die Beispiel-Engine der Browser-Vorschau, die über dieselben Events spricht wie das echte Engine-Skript. Damit laufen Fenster, Befehle und Speicher der Rust-Seite vollständig durch, auch unter Linux und macOS, wo es die Wiedergabe selbst nicht gibt. Die Schalter der Vorschau wirken dort nicht, weil die Hülle keine Adresszeile hat.
 
@@ -139,27 +162,31 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 | Ordner | Inhalt |
 | --- | --- |
 | `src/core` | Reine Logik mit Tests: Speicher für Zustand (`store.ts`, `share.ts`), Protokoll zwischen den Fenstern, Umwandlung von Spotifys Antworten, Lyrics-Zeitlogik, Farben aus dem Cover, Zählung beim Nachladen (`paging.ts`), Aufbewahren von Antworten (`keep.ts`) |
-| `src/engine` | Skript für Spotifys Seite: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Jams (`jam.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
+| `src/engine` | Skript für Spotifys Seite, nur für den Web-Player: Beobachtung (`net.ts`), Abrufe und Befehle (`api.ts`), Jams (`jam.ts`), Titelangaben für fremde Geräte (`meta.ts`), Änderungen an Playlists und Lieblingssongs (`mutations.ts`), in welchen Playlists ein Titel schon ist (`membership.ts`), Diagnoselauf (`selftest.ts`) |
 | `src/platform` | Verbindung der Oberfläche zur Engine und zum Speicher der Hülle, plus Beispiel-Engine für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles. Aufteilung des Fensters: links die Sidebar mit Suchfeld und Bibliothek samt Auswahl ihrer Teile, daneben die Ansicht in einer eigenen Fläche, darüber schwebend der runde Player, unter dem der Inhalt durchläuft (`App.tsx`, `components/TransportBar.tsx`); was Sidebar und Ansichten teilen, steht in `browse.ts` |
 | `src/app/stage` | Die Bühne von Now Playing: Leinwand aus groben LED-Pixeln (`LedWall.tsx`), Styles |
-| `src-tauri` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Berechtigungen, Autostart, Speicher (`store.rs`), Vermittlung zwischen den Fenstern (`hub.rs`), Auflösen von Kurzlinks (`links.rs`) |
+| `src-tauri/src` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Autostart, Speicher (`store.rs`), Vermittlung zwischen Oberfläche und Engine (`hub.rs`), Anschluss der eigenen Engine (`native.rs`), Auflösen von Kurzlinks (`links.rs`) |
+| `src-tauri/engine` | Die eigene Engine: Wiedergabe (`playback`), Abrufe und Änderungen (`catalog`), Zugang zu Spotifys Schnittstellen (`web.rs`), Protokoll (`protocol.rs`) |
+| `src-tauri/vendor` | Geänderte Kopien von Teilen von librespot |
+| `scripts` | Nächste Versionsnummer (`next-version.mjs`), Funktionstest (`functest.mjs`) |
 | `reference/spike` | Testskripte aus der Machbarkeitsprüfung |
 
 Der Build-Ordner von Rust liegt bewusst außerhalb des Projekts (`src-tauri/.cargo/config.toml`), damit Nextcloud nicht mehrere GB synchronisiert.
 
 ## Diagnose
 
-`RUSTIFY_SELFTEST=1` lässt die Engine nach dem Start einen Prüflauf gegen den echten Player fahren (Starten mitten in einem Album, Weiter, Sprung in der Warteschlange zu einem Album-Titel und zu einem eingereihten Titel). `RUSTIFY_PROBE=1` startet nichts, sondern schreibt 15 s nach dem Start einmal auf, wie der Wiedergabe-Status gerade aussieht (nur Feldnamen und Statuscodes). In einer zweiten Zeile (`probe social`) steht, was Spotifys Skripte über Nachrichten und Freunde verraten: Namen passender GraphQL-Abfragen, Pfade passender Dienste, und ob der Freunde-Dienst dieser Sitzung antwortet (Statuscode, Anzahl, Feldnamen – keine Namen, keine Inhalte). Das ist die Vorarbeit für Chats: Spotifys Nachrichten gibt es bisher nur in den Handy-Apps, der Web-Player zeigt sie nicht. Jeder Start schreibt seine Zeiten ins Log, in Millisekunden seit Programmstart: `[start] engine window` und `[start] main window` (wann die Fenster standen) und einmal `startup` mit den Etappen der Seite – `script` (Skript läuft), `token`, `listHeaders` und `playerHeaders` (die Seite hat ihre ersten angemeldeten Anfragen gestellt), `device`, `state` und `ready`. `RUSTIFY_ENGINE_URL=/queue` lässt die Engine auf einer anderen Seite des Web-Players starten als der Startseite, um zu vergleichen, welche schneller bereit ist; `page` in der `startup`-Zeile nennt die Seite.
+Mit dem Web-Player: `RUSTIFY_SELFTEST=1` lässt die Engine nach dem Start einen Prüflauf gegen den echten Player fahren (Starten mitten in einem Album, Weiter, Sprung in der Warteschlange zu einem Album-Titel und zu einem eingereihten Titel). `RUSTIFY_PROBE=1` startet nichts, sondern schreibt 15 s nach dem Start einmal auf, wie der Wiedergabe-Status gerade aussieht (nur Feldnamen und Statuscodes). In einer zweiten Zeile (`probe social`) steht, was Spotifys Skripte über Nachrichten und Freunde verraten: Namen passender GraphQL-Abfragen, Pfade passender Dienste, und ob der Freunde-Dienst dieser Sitzung antwortet (Statuscode, Anzahl, Feldnamen – keine Namen, keine Inhalte). Das ist die Vorarbeit für Chats: Spotifys Nachrichten gibt es bisher nur in den Handy-Apps, der Web-Player zeigt sie nicht. Jeder Start schreibt seine Zeiten ins Log, in Millisekunden seit Programmstart: `[start] engine window` und `[start] main window` (wann die Fenster standen) und einmal `startup` mit den Etappen der Seite – `script` (Skript läuft), `token`, `listHeaders` und `playerHeaders` (die Seite hat ihre ersten angemeldeten Anfragen gestellt), `device`, `state` und `ready`. `RUSTIFY_ENGINE_URL=/queue` lässt die Engine auf einer anderen Seite des Web-Players starten als der Startseite, um zu vergleichen, welche schneller bereit ist; `page` in der `startup`-Zeile nennt die Seite.
 
 Ergebnisse und Fehler der Engine stehen in `%LOCALAPPDATA%\local.spotifyreskin.app\logs\engine.log` (ohne Token).
 
 ## Bekannte Probleme
 
+- **Die eigene Engine ist ungetestet gegen Spotify** (siehe oben). Ausweg für Benutzer: im Anmeldebildschirm oder in den Einstellungen auf den Web-Player wechseln.
 - **Jams sind ungetestet** (siehe „Jams“ oben): Starten, Beitreten und Verlassen können an Spotify scheitern; die App zeigt dann Spotifys Antwort und schreibt sie ins Log.
-- **Lizenz-Sperre:** Spotify verweigert der Sitzung der App zeitweise alle Wiedergabe-Lizenzen; Titel werden dann nach wenigen Sekunden übersprungen. Sehr wahrscheinlich auslösend: Aufrufe von Spotifys öffentlicher Web-API mit dieser Sitzung (deshalb ist sie im Code tabu). Vermutlich auslösend: sehr schnelle Titelwechsel. Was die App dagegen tut:
+- **Lizenz-Sperre (nur Web-Player):** Spotify verweigert der Sitzung der App zeitweise alle Wiedergabe-Lizenzen; Titel werden dann nach wenigen Sekunden übersprungen. Sehr wahrscheinlich auslösend: Aufrufe von Spotifys öffentlicher Web-API mit dieser Sitzung (deshalb ist sie im Code tabu). Vermutlich auslösend: sehr schnelle Titelwechsel. Was die App dagegen tut:
   - Titelstarts werden gedrosselt (höchstens einer alle 1,2 s, von mehreren Klicks zählt der letzte), schnelles Weiterschalten ebenso.
   - Nach zwei verweigerten Lizenzen in Folge pausiert die Engine, statt Titel um Titel zu überspringen, und die Oberfläche bietet „Neu anmelden“ an. Das verwirft die Sitzung (Cookies, Speicher, Gerätekennung); eine frische Sitzung hat die Sperre bisher jedes Mal aufgehoben.
   - Spulen und Weiterschalten laufen über die Wege, die Spotifys Seite selbst benutzt (ihre Knöpfe und Medientasten-Handler).
 - Das Update (`src-tauri/src/update.rs`) lädt das Setup des neuesten GitHub-Releases und startet es still. Das Setup ist nicht signiert und wird nur über HTTPS und seine Größe geprüft.
-- Nur Windows: auf macOS und Linux bringt die System-Webview den nötigen Kopierschutz nicht mit.
+- Nur Windows: Installer, Updates und Autostart gibt es nur dort, und dem Web-Player fehlt in der System-Webview von macOS und Linux der Kopierschutz.
