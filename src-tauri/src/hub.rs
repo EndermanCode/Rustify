@@ -13,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::oneshot;
 
@@ -90,6 +90,12 @@ fn raw(json: &str) -> Option<Box<RawValue>> {
     RawValue::from_string(json.to_string()).ok()
 }
 
+/// A call waiting for the engine to listen.
+struct Held {
+    call: Call,
+    since: Instant,
+}
+
 struct Core {
     seq: u64,
     status: Option<Box<RawValue>>,
@@ -101,7 +107,7 @@ struct Core {
     next_id: u64,
     waiting: HashMap<u64, oneshot::Sender<Answer>>,
     /// Calls made before the engine listened, in the order they were made.
-    held: Vec<Call>,
+    held: Vec<Held>,
     tooltip: String,
     playing: bool,
 }
@@ -148,7 +154,9 @@ impl Core {
         }
         if !self.up {
             self.up = true;
-            out.extend(self.held.drain(..).map(Out::ToEngine));
+            // What was asked too long ago is not wanted any more. Nobody is waiting for it, and music that
+            // starts by itself minutes after a click in the tray would only be a fright.
+            out.extend(self.held.drain(..).filter(|held| held.since.elapsed() < STARTUP_TIMEOUT).map(|held| Out::ToEngine(held.call)));
         }
         let changed = self.status.as_deref().map(RawValue::get) != Some(status.get());
         if changed {
@@ -203,7 +211,7 @@ impl Core {
         if self.up {
             (id, Some(call), answer, CALL_TIMEOUT)
         } else {
-            self.held.push(call);
+            self.held.push(Held { call, since: Instant::now() });
             (id, None, answer, STARTUP_TIMEOUT)
         }
     }
@@ -214,7 +222,7 @@ impl Core {
         if self.up {
             Some(call)
         } else {
-            self.held.push(call);
+            self.held.push(Held { call, since: Instant::now() });
             None
         }
     }
@@ -222,7 +230,7 @@ impl Core {
     /// Nobody waits for this answer any more.
     fn give_up(&mut self, id: u64) {
         self.waiting.remove(&id);
-        self.held.retain(|call| call.id != id);
+        self.held.retain(|held| held.call.id != id);
     }
 
     /// Everything the UI needs to know when it starts.
@@ -431,6 +439,19 @@ mod tests {
         assert_eq!(asked.try_recv().unwrap().unwrap_err(), RELOADED);
         // The new page listens; calls go straight to it.
         assert!(core.ask("library".into(), json!([])).1.is_some());
+    }
+
+    #[test]
+    fn does_not_carry_out_what_was_asked_of_the_tray_long_ago() {
+        let mut core = Core::default();
+        core.tell("toggle");
+        // Spotify only came up minutes later, say because there was no network.
+        core.held[0].since -= STARTUP_TIMEOUT + Duration::from_secs(1);
+        core.tell("next");
+        let out = core.heard_status(STATUS);
+        assert_eq!(kinds(&out), ["call", "status"]);
+        let Out::ToEngine(call) = &out[0] else { panic!() };
+        assert_eq!(call.method, "next");
     }
 
     #[test]
