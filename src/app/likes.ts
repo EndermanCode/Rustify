@@ -9,6 +9,9 @@ const LIKED_SONGS = 'spotify:collection:tracks'
 
 const known = new Map<string, boolean>()
 const listeners = new Set<() => void>()
+/** How often each track was liked or unliked here, counted when that is asked for and again once it is done. */
+const changes = new Map<string, number>()
+const changed = (uri: string): void => void changes.set(uri, (changes.get(uri) ?? 0) + 1)
 
 function set(uri: string, liked: boolean): void {
   if (known.get(uri) === liked) return
@@ -26,8 +29,11 @@ const isTrack = (uri: string | null | undefined): uri is string => !!uri && uri.
 /** Asks Spotify; the answer reaches everything that shows the track. */
 export async function lookUpLiked(uri: string): Promise<boolean | null> {
   if (!isTrack(uri)) return null
+  const asked = changes.get(uri)
   try {
     const [liked] = await engine.api.liked([uri])
+    // Liked or unliked since: the answer is about how it was before.
+    if (changes.get(uri) !== asked) return known.get(uri) ?? null
     set(uri, liked)
     return liked
   } catch {
@@ -47,6 +53,7 @@ export function useLiked(uri: string | null | undefined): boolean | null {
 /** Adds the track to the liked songs or takes it out; shown at once and taken back if Spotify refuses. */
 export async function setLiked(uri: string, liked: boolean): Promise<void> {
   const before = known.get(uri)
+  changed(uri)
   set(uri, liked)
   try {
     await (liked ? engine.api.likedAdd([uri]) : engine.api.likedRemove([uri]))
@@ -58,5 +65,7 @@ export async function setLiked(uri: string, liked: boolean): Promise<void> {
       listeners.forEach((fn) => fn())
     } else set(uri, before)
     throw err
+  } finally {
+    changed(uri)
   }
 }

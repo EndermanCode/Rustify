@@ -36,6 +36,7 @@ export function stepSpring(motion: Motion, target: number, { damping, response }
   }
 }
 
+/** @param precision how near is near enough, in the units of the motion: half a pixel, but far less where the whole way is from 0 to 1 */
 export const isSettled = (motion: Motion, target: number, precision = 0.5): boolean =>
   Math.abs(motion.x - target) < precision && Math.abs(motion.v) < precision * 20
 

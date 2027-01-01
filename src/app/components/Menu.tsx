@@ -26,6 +26,8 @@ interface Anchor {
 }
 
 interface OpenMenu {
+  /** Tells this opening from the next, so that nothing of one menu is left in the one after it. */
+  id: number
   anchor: Anchor
   title?: string
   items: MenuItem[]
@@ -160,6 +162,7 @@ function MenuSurface({ menu, closing, onClose }: { menu: OpenMenu; closing: bool
 
 export function MenuProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null)
+  const opened = useRef(0)
   const menuRef = useRef(menu)
   menuRef.current = menu
   const presence = usePresence(menu, EXIT_MS)
@@ -173,12 +176,13 @@ export function MenuProvider({ children }: { children: ReactNode }) {
     () => ({
       openAt(event, items) {
         event.preventDefault()
-        setMenu({ anchor: { x: event.clientX, y: event.clientY, grow: 'down', align: 'start' }, items, returnFocus: null })
+        setMenu({ id: ++opened.current, anchor: { x: event.clientX, y: event.clientY, grow: 'down', align: 'start' }, items, returnFocus: null })
       },
       openFrom(button, items, options = {}) {
         const rect = button.getBoundingClientRect()
         const grow = options.grow ?? 'down'
         setMenu({
+          id: ++opened.current,
           anchor: { x: rect.right, y: grow === 'up' ? rect.top - 8 : rect.bottom + 6, grow, align: 'end' },
           title: options.title,
           items,
@@ -192,7 +196,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   return (
     <Context.Provider value={api}>
       {children}
-      {presence.value && <MenuSurface menu={presence.value} closing={presence.closing} onClose={close} />}
+      {presence.value && <MenuSurface key={presence.value.id} menu={presence.value} closing={presence.closing} onClose={close} />}
     </Context.Provider>
   )
 }

@@ -22,10 +22,22 @@ fn is_short_link(link: &str) -> bool {
 fn invitation_in(text: &str) -> Option<&str> {
     // In a page the address may be written with its slashes escaped, as scripts and JSON do.
     ["socialsession/", "socialsession\\/", "socialsession%2F", "socialsession:", "socialsession%3A"].iter().find_map(|mark| {
-        let after = &text[text.find(mark)? + mark.len()..];
-        let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(after.len());
-        (end >= 6).then(|| &after[..end])
+        // All of them, not just the first: a page's scripts may name the path without naming a Jam.
+        text.match_indices(mark).find_map(|(at, _)| {
+            let after = &text[at + mark.len()..];
+            let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(after.len());
+            (end >= 6).then(|| &after[..end])
+        })
     })
+}
+
+/// As much of a page as is read of it.
+fn page_text(page: impl Read) -> String {
+    let mut bytes = Vec::new();
+    // Should the connection break off, what has arrived until then may do.
+    let _ = page.take(PAGE_AT_MOST).read_to_end(&mut bytes);
+    // Cut off in the middle of a letter, or not quite text in the first place: what matters is plain ASCII.
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// The token of the Jam a short link invites into.
@@ -44,9 +56,7 @@ pub fn jam_token(link: &str) -> Result<String, String> {
     if let Some(token) = invitation_in(response.get_url()) {
         return Ok(token.to_string());
     }
-    let mut page = String::new();
-    let _ = response.into_reader().take(PAGE_AT_MOST).read_to_string(&mut page);
-    invitation_in(&page).map(str::to_string).ok_or_else(|| "Dieser Link führt in keinen Jam.".into())
+    invitation_in(&page_text(response.into_reader())).map(str::to_string).ok_or_else(|| "Dieser Link führt in keinen Jam.".into())
 }
 
 #[cfg(test)]
@@ -83,6 +93,17 @@ mod tests {
         assert_eq!(invitation_in("https://open.spotify.com/playlist/abc"), None);
         assert_eq!(invitation_in("https://open.spotify.com/socialsession/"), None);
         assert_eq!(invitation_in("socialsession/ab"), None);
+        // What looks like one and is not must not hide the real one further on.
+        assert_eq!(invitation_in(r#"path:"/socialsession/:id" <a href="https://open.spotify.com/socialsession/Tok3nTok3n">"#), Some("Tok3nTok3n"));
+    }
+
+    #[test]
+    fn reads_pages_that_are_cut_off_or_not_quite_text() {
+        let page = "<a href=\"https://open.spotify.com/socialsession/Tok3nTok3n\">Grüße";
+        // Cut off in the middle of the ü, as a page longer than what is read of it can be.
+        let cut = &page.as_bytes()[..page.find('ü').unwrap() + 1];
+        assert!(std::str::from_utf8(cut).is_err());
+        assert_eq!(invitation_in(&page_text(cut)), Some("Tok3nTok3n"));
     }
 
     #[test]

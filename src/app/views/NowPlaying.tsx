@@ -14,7 +14,7 @@ import { useMenu } from '../components/Menu'
 import { aheadOnHover } from '../data'
 import { REDUCED_MOTION, SpringValue } from '../motion'
 import { routeForUri, useNav } from '../nav'
-import { play, run, skipTo, useEngineData, useIsPending, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
+import { play, seek, skipTo, useEngineData, useIsPending, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
 import { useCrossfade } from '../presence'
 import { pressQueueRow, shiftOf, useDropZone } from '../queueDrag'
 import { useSettings } from '../settings'
@@ -35,9 +35,20 @@ export function LyricsView({ lyrics, none }: { lyrics: Lyrics | null | 'loading'
   const synced = lyrics !== 'loading' && lyrics?.synced ? lyrics.lines : null
   const index = usePositionOf((ms) => (synced ? activeIndex(synced, ms + LEAD_MS) : -1))
 
+  // Measured again whenever the lines break differently, as they do in a window of another size.
   useLayoutEffect(() => {
-    const el = listRef.current?.children[Math.max(index, 0)] as HTMLElement | undefined
-    setOffset(el ? el.offsetTop + el.offsetHeight / 2 : 0)
+    const list = listRef.current
+    if (!list) return
+    const measure = (): void => {
+      const el = list.children[Math.max(index, 0)] as HTMLElement | undefined
+      setOffset(el ? el.offsetTop + el.offsetHeight / 2 : 0)
+    }
+    measure()
+    // Reaching a line with Tab has the browser scroll to it. The next line brings things back to the middle.
+    list.parentElement!.scrollTop = 0
+    const resized = new ResizeObserver(measure)
+    resized.observe(list)
+    return () => resized.disconnect()
   }, [index, synced])
 
   if (lyrics === 'loading') return <section className="lyrics" aria-label="Lyrics" />
@@ -62,7 +73,7 @@ export function LyricsView({ lyrics, none }: { lyrics: Lyrics | null | 'loading'
           const distance = Math.min(Math.abs(i - index), 6)
           return (
             <li key={`${line.t}-${i}`} className={i === index ? 'is-active' : i < index ? 'is-past' : undefined} data-distance={distance}>
-              <button type="button" tabIndex={distance <= 4 ? 0 : -1} onClick={() => run((api) => api.seek(line.t))}>
+              <button type="button" tabIndex={distance <= 4 ? 0 : -1} onClick={() => seek(line.t)}>
                 {line.text || '♪'}
               </button>
             </li>
@@ -260,6 +271,9 @@ interface SheetProps {
   children: ReactNode
 }
 
+/** The sheet's whole way is from 0 to 1; on a large window this much of it is less than a pixel. */
+const SHEET_PRECISION = 0.0004
+
 /**
  * Slides up over the window. Its position is `closed` from 0 (covering the window) to 1 (below it),
  * driven by a spring so it can be caught and thrown at any moment.
@@ -274,12 +288,16 @@ function Sheet({ open, onClose, children }: SheetProps) {
   // have every element in it worked out again on each frame of the movement.
   const behind = useRef<HTMLElement[]>([])
   const spring = useRef<SpringValue>(null)
-  spring.current ??= new SpringValue(open ? 0 : 1, (closed) => {
-    if (ref.current) ref.current.style.transform = `translate3d(0, ${closed * 100}%, 0)`
-    if (!behind.current.every((el) => el.isConnected) || behind.current.length === 0) behind.current = [...document.querySelectorAll<HTMLElement>(RECEDING)]
-    const risen = String(Math.min(1, Math.max(0, 1 - closed)))
-    for (const el of behind.current) el.style.setProperty('--sheet', risen)
-  })
+  spring.current ??= new SpringValue(
+    open ? 0 : 1,
+    (closed) => {
+      if (ref.current) ref.current.style.transform = `translate3d(0, ${closed * 100}%, 0)`
+      if (!behind.current.every((el) => el.isConnected) || behind.current.length === 0) behind.current = [...document.querySelectorAll<HTMLElement>(RECEDING)]
+      const risen = String(Math.min(1, Math.max(0, 1 - closed)))
+      for (const el of behind.current) el.style.setProperty('--sheet', risen)
+    },
+    SHEET_PRECISION
+  )
 
   useLayoutEffect(() => {
     const value = spring.current!

@@ -78,7 +78,8 @@ export function Slider({ value, label, valueText, onCommit, onDrag, step, classN
     commit(e.key === 'Home' ? 0 : e.key === 'End' ? 1 : clamp(shown + delta))
   }
   const onWheel = (e: WheelEvent<HTMLDivElement>): void => {
-    if (wheel) commit(clamp(shown + (e.deltaY < 0 ? step : -step)))
+    // Turned sideways it says nothing about louder or quieter.
+    if (wheel && e.deltaY !== 0) commit(clamp(shown + (e.deltaY < 0 ? step : -step)))
   }
 
   const bubbleAt = dragging ? shown : hover

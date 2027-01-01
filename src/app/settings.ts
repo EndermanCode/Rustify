@@ -1,7 +1,7 @@
 // The user's preferences. They are kept by the shell, so that resetting the Spotify session leaves them alone.
 
 import { useSyncExternalStore } from 'react'
-import { keptAs, keptBackground, save, saveBackground } from '../platform/kept'
+import { keptAs, keptBackground, save, saveBackground, saveNow } from '../platform/kept'
 
 export interface Settings {
   showClock: boolean
@@ -28,11 +28,13 @@ export interface Settings {
   closeToTray: boolean
   /** Which releases the app offers as updates: only the stable ones, or the dev releases as well. */
   updateChannel: 'stable' | 'dev'
+  /** What talks to Spotify: Rustify's own engine in Rust, or Spotify's web player in a hidden window. The shell reads it when it starts. */
+  engine: 'native' | 'web'
   /** How loud this app was last, 0 to 1, to be that loud again after a start; null before it is known. */
   volume: number | null
 }
 
-const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', stageLayout: 'spotlight', spotLyrics: true, accentFromCover: true, background: null, showClip: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable', volume: null }
+const DEFAULTS: Settings = { showClock: true, clockStyle: 'bold', clockSize: 'm', clockSeconds: false, clockDate: true, lyricSize: 'm', stageLayout: 'spotlight', spotLyrics: true, accentFromCover: true, background: null, showClip: true, glass: 0, sidePanel: 'off', closeToTray: false, updateChannel: 'stable', engine: 'native', volume: null }
 
 function load(): Settings {
   const kept = keptAs('settings')
@@ -57,6 +59,18 @@ export function updateSettings(patch: Partial<Settings>): boolean {
   save('settings', { ...current, background: undefined })
   listeners.forEach((listener) => listener())
   return true
+}
+
+/** Takes another engine for the next start. Done once that is on disk, where the shell looks for it; fails if it cannot be kept. */
+export async function keepEngine(engine: Settings['engine']): Promise<void> {
+  const before = current.engine
+  current = { ...current, engine }
+  try {
+    await saveNow('settings', { ...current, background: undefined })
+  } catch (err) {
+    current = { ...current, engine: before }
+    throw err
+  }
 }
 
 export const getSettings = (): Settings => current

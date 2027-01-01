@@ -1,10 +1,11 @@
 // The Jam, in a panel over the dimmed app: starting one or joining one, and once in one, how to invite
 // others, who is there, and the way out.
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { Jam } from '../../core/protocol'
 import { joinJam, leaveJam, startJam, useJam, useJamBusy, useJamWatch } from '../jam'
 import { notify } from '../player'
+import { useDialog } from './dialog'
 import { JamIcon } from './icons'
 import { Art } from './lists'
 
@@ -97,14 +98,8 @@ function NoJam() {
 
 export function JamPanel({ closing, onClose }: { closing?: boolean; onClose(): void }) {
   const jam = useJam()
-  const panel = useRef<HTMLDivElement>(null)
+  const panel = useDialog()
   useJamWatch()
-
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null
-    panel.current?.focus()
-    return () => before?.focus?.()
-  }, [])
 
   return (
     <div className="scrim" data-state={closing ? 'closing' : 'open'} inert={closing} onPointerDown={(e) => e.target === e.currentTarget && onClose()}>

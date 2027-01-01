@@ -15,7 +15,7 @@ import type { Loaded } from './data'
 import { getSettings, updateSettings } from './settings'
 import { everyVisible } from './visible'
 
-export type SleepTimer = { kind: 'off' } | { kind: 'at'; at: number } | { kind: 'track' }
+export type SleepTimer = { kind: 'off' } | { kind: 'at'; at: number; /** What was chosen, for showing the choice. */ minutes: number } | { kind: 'track' }
 
 export interface Toast {
   id: number
@@ -230,8 +230,48 @@ function withOwnVolume(next: PlayerState): PlayerState {
   return own ? { ...next, volume: wanted } : next
 }
 
+// What was last asked for counts as how it is until Spotify has had the time to follow: a key pressed
+// again right away steps on from there, not from what Spotify still reports.
+const FOLLOWS_WITHIN_MS = 2000
+let askedVolume: { volume: number; at: number } | null = null
+let askedPosition: { positionMs: number; at: number; trackUri: string | undefined } | null = null
+
+const volumeNow = (): number | null => (askedVolume && Date.now() - askedVolume.at < FOLLOWS_WITHIN_MS ? askedVolume.volume : (store.get().state?.volume ?? null))
+
+/** Jumps to a place in the track. */
+export function seek(positionMs: number): void {
+  askedPosition = { positionMs, at: Date.now(), trackUri: store.get().state?.track?.uri }
+  run((api) => api.seek(positionMs))
+}
+
+/** Jumps ahead or, with a negative `byMs`, back. */
+export function seekBy(byMs: number): void {
+  const state = store.get().state
+  if (!state?.track) return
+  const since = askedPosition && askedPosition.trackUri === state.track.uri ? Date.now() - askedPosition.at : Infinity
+  const from = since < FOLLOWS_WITHIN_MS ? askedPosition!.positionMs + (state.isPlaying ? since : 0) : positionNow()
+  seek(Math.min(Math.max(from + byMs, 0), state.track.durationMs))
+}
+
+/** Louder or quieter by this much. */
+export function changeVolume(by: number): void {
+  const now = volumeNow()
+  if (now !== null) setVolume(Math.min(1, Math.max(0, now + by)))
+}
+
+/** The volume to return to after muting. */
+let beforeMute = 0.6
+
+export function toggleMute(): void {
+  const now = volumeNow()
+  if (now === null) return
+  if (now > 0) beforeMute = now
+  setVolume(now > 0 ? 0 : beforeMute)
+}
+
 /** Sets the volume of whatever is playing. */
 export function setVolume(volume: number): void {
+  askedVolume = { volume, at: Date.now() }
   const state = store.get().state
   if (!state || ownVolume(state)) {
     // What the user asks for now counts, not what was kept from last time.
@@ -290,7 +330,11 @@ function arrange(shown: Track[], send: (api: EngineApi) => Promise<void>, done?:
   )
 }
 
-const entryOf = (track: Track): QueueEntry => ({ uri: track.uri, uid: track.uid, provider: track.provider })
+/** The start of the uid an entry has here until Spotify reports it with its own. */
+const ADDING = 'adding:'
+
+/** What tells the entry from the others. Spotify knows nothing of a uid made up here. */
+const entryOf = (track: QueueEntry): QueueEntry => ({ uri: track.uri, uid: track.uid?.startsWith(ADDING) ? undefined : track.uid, provider: track.provider })
 
 /** Moves an entry of what comes next so that it is the one at `to`. */
 export function moveInQueue(track: Track, to: number): void {
@@ -309,12 +353,16 @@ let adding = 0
 export function insertIntoQueue(track: Track, at: number): void {
   const shown = store.get().upNext
   const place = placeAt(shown.map(entryOf), at) ?? undefined
-  const entry: Track = { ...track, uid: `adding:${++adding}`, queued: true, provider: 'queue' }
+  const entry: Track = { ...track, uid: `${ADDING}${++adding}`, queued: true, provider: 'queue' }
   arrange([...shown.slice(0, at), entry, ...shown.slice(at)], (api) => api.queueInsert(track.uri, place), 'Zur Warteschlange hinzugefügt')
 }
 
+/** How many times the engine has reported; tells whether it has since a certain moment. */
+let reports = 0
+
 /** Takes in what the engine reports. */
 export function takeState(reported: PlayerState): void {
+  reports++
   clock = Date.now()
   const next = withOwnVolume(reported)
   store.set((now) => {
@@ -359,9 +407,11 @@ export const playingBeforePending = (): string | undefined => playingBefore
 /** Starts playback and marks the request as pending until Spotify reports it. */
 export function play(request: PlayRequest): void {
   playingBefore = store.get().state?.track?.uri
-  store.set({ pending: request.trackUri ?? request.contextUri })
+  const pending = request.trackUri ?? request.contextUri
+  store.set({ pending })
   engine.api.play(request).catch((err: Error) => {
-    store.set({ pending: null })
+    // Something else may have been asked for since, and may still be on its way.
+    store.set((now) => (now.pending === pending ? { pending: null } : {}))
     show(err.message, 'error')
   })
 }
@@ -369,7 +419,7 @@ export function play(request: PlayRequest): void {
 /** Jumps ahead to an entry of the queue, and marks it as pending until Spotify plays it. */
 export function skipTo(entry: QueueEntry): void {
   store.set({ pending: entry.uri })
-  engine.api.skipTo({ uri: entry.uri, uid: entry.uid, provider: entry.provider }).catch((err: Error) => {
+  engine.api.skipTo(entryOf(entry)).catch((err: Error) => {
     store.set((now) => (now.pending === entry.uri ? { pending: null } : {}))
     show(err.message, 'error')
   })
@@ -394,7 +444,15 @@ export function toggle(): void {
   // Only what a pause changes is new; the track and the queue stay the objects they were.
   store.set(({ state }) => (state ? { state: { ...state, isPlaying: !state.isPlaying, positionMs: positionAt(state, now), at: now } } : {}))
   syncTicking()
-  run((api) => api.toggle())
+  const reportsBefore = reports
+  engine.api.toggle().catch((err: Error) => {
+    show(err.message, 'error')
+    // It is still as it was. If the engine has reported since, that is already shown.
+    if (reports !== reportsBefore) return
+    const now = Date.now()
+    store.set(({ state }) => (state ? { state: { ...state, isPlaying: !state.isPlaying, positionMs: positionAt(state, now), at: now } } : {}))
+    syncTicking()
+  })
 }
 
 export const setSleep = (sleep: SleepTimer): void => store.set({ sleep })

@@ -12,7 +12,10 @@ export interface Engine {
   api: EngineApi
   onState(handler: (state: PlayerState) => void): () => void
   onStatus(handler: (status: EngineStatus) => void): () => void
-  /** Shows or hides Spotify's own window, which is only needed for logging in. */
+  /**
+   * Has the user log in. With the web player that is Spotify's own window, shown or hidden; Rustify's own
+   * engine opens the login in the user's browser, and has nothing to hide.
+   */
   showLogin(visible: boolean): Promise<void>
   shell: Shell
 }
@@ -34,6 +37,8 @@ export interface Shell {
   setAutostart(enabled: boolean): Promise<void>
   /** Forgets the Spotify login and all stored data, giving a brand-new session. */
   resetSession(): Promise<void>
+  /** Starts the app anew, with the engine chosen in the settings. */
+  restart(): Promise<void>
   version(): Promise<string>
   /** The version of a newer release of the app, or null if there is none. `dev` includes the dev releases. */
   checkUpdate(dev: boolean): Promise<string | null>
@@ -109,6 +114,7 @@ function createTauriEngine(): Engine {
       autostart: () => invoke('autostart_get'),
       setAutostart: (enabled) => invoke('autostart_set', { enabled }),
       resetSession: () => invoke('reset_session'),
+      restart: () => invoke('app_restart'),
       version: getVersion,
       checkUpdate: (dev) => invoke('update_check', { dev }),
       installUpdate: (version) => invoke('update_install', { version })

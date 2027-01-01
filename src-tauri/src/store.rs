@@ -81,6 +81,8 @@ impl Store {
 
     /// Forgets what was kept of the account, for when the user logs out.
     pub fn forget_account(&self) -> io::Result<()> {
+        // Not in the middle of a write, which would put back what is being forgotten.
+        let _one_at_a_time = self.writing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         for kind in OF_ACCOUNT {
             gone(fs::remove_file(self.file(kind)?.0))?;
         }

@@ -148,13 +148,16 @@ mod system {
                 NEXT => "next",
                 _ => "",
             };
-            let app = BAR.with_borrow(|bar| bar.as_ref().map(|bar| bar.app.clone()));
+            let app = BAR.with(|bar| bar.try_borrow().ok()?.as_ref().map(|bar| bar.app.clone()));
             if let (Some(app), false) = (app, method.is_empty()) {
                 hub::tell(&app, method);
                 return LRESULT(0);
             }
         } else {
-            BAR.with_borrow_mut(|bar| {
+            // While `show` waits for the taskbar, Windows may well deliver further messages to this window.
+            // Those find the bar in use. Insisting on it would panic, and a panic in here ends the app.
+            BAR.with(|bar| {
+                let Ok(mut bar) = bar.try_borrow_mut() else { return };
                 if let Some(bar) = bar.as_mut().filter(|bar| bar.button_there == message) {
                     bar.added = false;
                     bar.show();

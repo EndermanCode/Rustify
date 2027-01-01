@@ -6,6 +6,7 @@
 // as if it had always been there.
 
 import { invoke } from '@tauri-apps/api/core'
+import { createQueue } from '../core/turns'
 import { note } from './log'
 
 export type Kind = 'settings' | 'library' | 'views' | 'player'
@@ -101,26 +102,41 @@ async function moveOver(): Promise<void> {
   forgetInBrowser(['settings', 'library', 'views'])
 }
 
-/** Keeps `value` as `kind`. Returns at once; should the keeping fail, that is noted and nothing else happens. */
-export function save(kind: Kind, value: unknown): void {
+// The shell works on several calls at once, in no particular order. Two versions of the settings sent
+// right after each other could end up with the older one on disk, so each waits for the one before it.
+const inTurn = createQueue()
+/** The latest of each kind that is still waiting for its turn; what it replaced need not be written at all. */
+const due = new Map<Kind, string>()
+
+/** Keeps `value` as `kind`, and says when it is safely there. Fails if it cannot be kept. */
+export async function saveNow(kind: Kind, value: unknown): Promise<void> {
   kept[kind] = value
   const json = JSON.stringify(value)
-  if (NATIVE) {
-    invoke('store_save', { kind, json }).catch((err) => note('could not keep', { kind, error: String(err) }))
-    return
-  }
-  try {
-    localStorage.setItem(BROWSER_KEY[kind], json)
-  } catch {
-    // Storage is full or not there; then the next start simply begins without it.
-  }
+  if (!NATIVE) return localStorage.setItem(BROWSER_KEY[kind], json)
+  due.set(kind, json)
+  return inTurn(async () => {
+    const latest = due.get(kind)
+    // Written along with an earlier turn already, or forgotten since.
+    if (latest === undefined) return
+    due.delete(kind)
+    await invoke('store_save', { kind, json: latest })
+  })
+}
+
+/** Keeps `value` as `kind`. Returns at once; should the keeping fail, that is noted and nothing else happens. */
+export function save(kind: Kind, value: unknown): void {
+  // In the browser the storage may be full or not there; then the next start simply begins without it.
+  saveNow(kind, value).catch((err) => note('could not keep', { kind, error: String(err) }))
 }
 
 /** Forgets the library and the lists, for when the user logs out. */
 export function forgetAccount(): void {
   kept.library = kept.views = kept.player = null
-  if (NATIVE) invoke('store_forget_account').catch((err) => note('could not forget', String(err)))
-  else forgetInBrowser(['library', 'views', 'player'])
+  if (NATIVE) {
+    for (const kind of ['library', 'views', 'player'] as const) due.delete(kind)
+    // In turn as well, so that nothing of the account is written again after it.
+    inTurn(() => invoke('store_forget_account')).catch((err) => note('could not forget', String(err)))
+  } else forgetInBrowser(['library', 'views', 'player'])
 }
 
 /**
