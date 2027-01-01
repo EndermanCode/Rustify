@@ -55,7 +55,7 @@ impl Engine {
             let listener = listener.clone();
             Arc::new(move |message, data| listener.log(message, data))
         };
-        let catalog = Arc::new(Catalog::new(web.clone(), report.clone()));
+        let catalog = Arc::new(Catalog::with_cache_dir(web.clone(), report.clone(), Some(config.cache_dir.clone())));
         let playback = Playback::start(config, listener, web, catalog.clone(), report);
         Arc::new(Self { playback, catalog })
     }
