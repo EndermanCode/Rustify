@@ -2,7 +2,7 @@
 
 import { useRef } from 'react'
 import { formatTime, nextRepeat } from '../../core/protocol'
-import { playerNow, run, setSleep, setVolume, toggle, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
+import { playerNow, run, seek, setSleep, setVolume, toggle, toggleMute, usePlayback, usePlayerValue, usePositionOf, useTrack } from '../player'
 import { ComputerIcon, DevicesIcon, JamIcon, MoonIcon, MuteIcon, NextIcon, NoteIcon, PauseIcon, PhoneIcon, PlayIcon, PrevIcon, RepeatIcon, ShuffleIcon, SpeakerIcon, VolumeIcon, VolumeLowIcon } from './icons'
 import { useJam } from '../jam'
 import { LikeButton } from './LikeButton'
@@ -66,7 +66,7 @@ export function Scrubber() {
       step={duration > 0 ? 5000 / duration : 0.02}
       bubble
       live={isPlaying}
-      onCommit={(v) => run((api) => api.seek(v * duration))}
+      onCommit={(v) => seek(v * duration)}
     />
   )
 }
@@ -77,8 +77,6 @@ function Elapsed() {
   return <span className="time">{formatTime(seconds * 1000)}</span>
 }
 
-/** Remembers the volume to return to after muting. */
-let beforeMute = 0.6
 const VOLUME_SEND_MS = 300
 
 export function Volume({ value }: { value: number }) {
@@ -88,15 +86,7 @@ export function Volume({ value }: { value: number }) {
 
   return (
     <div className="volume">
-      <button
-        type="button"
-        className="icon-btn is-small"
-        aria-label={value === 0 ? 'Ton an' : 'Stumm'}
-        onClick={() => {
-          if (value > 0) beforeMute = value
-          set(value > 0 ? 0 : beforeMute)
-        }}
-      >
+      <button type="button" className="icon-btn is-small" aria-label={value === 0 ? 'Ton an' : 'Stumm'} onClick={toggleMute}>
         <Icon size={18} />
       </button>
       <Slider

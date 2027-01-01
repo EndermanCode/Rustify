@@ -1987,7 +1987,8 @@ button.queue-row:active {
 
 .transport-progress {
   flex: 1;
-  min-width: 80px;
+  /* Room for the two times and a bar that can be aimed at. The title gives way before the bar does. */
+  min-width: 180px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2154,6 +2155,28 @@ button.queue-row:active {
 
 .toast.is-error {
   border-color: rgb(255 120 120 / 0.5);
+}
+
+/* No connection, said in passing: everything else stays usable. */
+.connection-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(560px, 100vw - var(--sidebar) - var(--panel) - var(--panel-gap) - 3 * var(--gap) - 24px);
+  padding: 7px 14px 7px 12px;
+  border-radius: 99px;
+  font-size: 0.8125rem;
+  color: #ffd79a;
+  animation: rise-in 0.4s var(--ease-spring) both;
+  transition: opacity 0.2s;
+}
+
+.connection-note svg {
+  flex: none;
+}
+
+.connection-note[data-state='closing'] {
+  opacity: 0;
 }
 
 .alert {
@@ -2852,6 +2875,37 @@ button.queue-row:active {
   margin-top: 12px;
 }
 
+/* Why it does not go on, between what to do and the button that does it. */
+.setup-card .setup-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: rgb(255 190 90 / 0.12);
+  color: #ffd79a;
+  font-size: 0.875rem;
+  text-align: left;
+}
+
+.setup-problem svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* The way out for whoever is stuck: there, but not in the way of the login. */
+.setup-other {
+  padding: 6px 10px;
+  border-radius: 99px;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+
+.setup-other:hover:not(:disabled) {
+  background: var(--fill);
+  color: var(--text);
+}
+
 /* ---------- Mini player ---------- */
 
 .mini {
@@ -2956,6 +3010,26 @@ button.queue-row:active {
 
   .track-album {
     display: none;
+  }
+}
+
+/* In the smallest windows every part of the dock gives a little, so that the position bar is left. */
+@media (max-width: 1060px) {
+  .transport {
+    gap: 8px;
+  }
+
+  .transport-progress {
+    min-width: 80px;
+    gap: 6px;
+  }
+
+  .transport-progress .time:last-child {
+    display: none;
+  }
+
+  .volume .slider {
+    width: 48px;
   }
 }
 

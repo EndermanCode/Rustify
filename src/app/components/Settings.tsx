@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { engine } from '../../platform/engine'
 import { notify, run, setSleep, usePlayerValue, type SleepTimer } from '../player'
-import { freshLogin } from '../session'
+import { freshLogin, switchEngine, useNativeEngine } from '../session'
 import { Clock } from './Clock'
 import { Info } from './Info'
+import { useDialog } from './dialog'
 import { applyGlass, setBackground, updateSettings, useSettings, type Settings as SettingsData } from '../settings'
 import { Segmented } from './Segmented'
 import { Slider } from './Slider'
@@ -136,26 +137,27 @@ function UpdateRow({ version, update }: { version: string; update: Update }) {
 export function Settings({ closing, update, onClose }: { closing?: boolean; update: Update; onClose(): void }) {
   const settings = useSettings()
   const sleep = usePlayerValue((data) => data.sleep)
-  const panel = useRef<HTMLDivElement>(null)
+  const panel = useDialog()
   const file = useRef<HTMLInputElement>(null)
   const [tab, setTab] = useState(lastTab)
   const [confirmReset, setConfirmReset] = useState(false)
+  const running: SettingsData['engine'] = useNativeEngine() ? 'native' : 'web'
+  /** The other engine was chosen; the app has to start anew for it, which is asked first. */
+  const [wantedEngine, setWantedEngine] = useState<SettingsData['engine'] | null>(null)
+  const [restarting, setRestarting] = useState(false)
   const [version, setVersion] = useState('')
   const [autostart, setAutostart] = useState(false)
-  const [sleepKey, setSleepKey] = useState<SleepKey>(sleep.kind === 'track' ? 'track' : 'off')
 
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null
-    panel.current?.focus()
     void engine.shell.version().then(setVersion, () => {})
     void engine.shell.autostart().then(setAutostart, () => {})
-    return () => before?.focus?.()
   }, [])
 
   const chooseTab = (next: Tab): void => {
     lastTab = next
     setTab(next)
     setConfirmReset(false)
+    setWantedEngine(null)
   }
 
   const set = (patch: Partial<SettingsData>): void => {
@@ -177,8 +179,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
   }
 
   const chooseSleep = (key: SleepKey): void => {
-    setSleepKey(key)
-    const timer: SleepTimer = key === 'off' ? { kind: 'off' } : key === 'track' ? { kind: 'track' } : { kind: 'at', at: Date.now() + Number(key) * 60_000 }
+    const timer: SleepTimer = key === 'off' ? { kind: 'off' } : key === 'track' ? { kind: 'track' } : { kind: 'at', at: Date.now() + Number(key) * 60_000, minutes: Number(key) }
     setSleep(timer)
   }
 
@@ -353,7 +354,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
               </Group>
 
               <Group title="Wiedergabe">
-                <Choice label="Sleep-Timer" info="Pausiert die Wiedergabe nach der gewählten Zeit oder am Ende des laufenden Titels." value={sleep.kind === 'off' ? 'off' : sleepKey} options={SLEEP_OPTIONS} onChange={chooseSleep} />
+                <Choice label="Sleep-Timer" info="Pausiert die Wiedergabe nach der gewählten Zeit oder am Ende des laufenden Titels." value={sleep.kind === 'at' ? (String(sleep.minutes) as SleepKey) : sleep.kind} options={SLEEP_OPTIONS} onChange={chooseSleep} />
               </Group>
 
               <Group title="Updates">
@@ -373,45 +374,84 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
           )}
 
           {tab === 'account' && (
-            <Group title="Spotify">
-              <div className="setting">
-                <Label>Abmelden</Label>
-                <button
-                  type="button"
-                  className="pill-btn"
-                  onClick={() => {
-                    onClose()
-                    run((api) => api.logout())
-                  }}
-                >
-                  Abmelden
-                </button>
-              </div>
-              <div className="setting">
-                <Label info="Hilft, wenn Titel nach wenigen Sekunden überspringen. Du meldest dich danach neu an; deine Einstellungen bleiben.">Sitzung zurücksetzen</Label>
-                {confirmReset ? (
-                  <span className="setting-actions">
-                    <button type="button" className="pill-btn" onClick={() => setConfirmReset(false)}>
-                      Abbrechen
-                    </button>
-                    <button
-                      type="button"
-                      className="pill-btn is-danger"
-                      onClick={() => {
-                        onClose()
-                        void freshLogin().catch(() => notify('Die Sitzung konnte nicht zurückgesetzt werden.'))
-                      }}
-                    >
-                      Zurücksetzen
-                    </button>
-                  </span>
-                ) : (
-                  <button type="button" className="pill-btn" onClick={() => setConfirmReset(true)}>
-                    Zurücksetzen …
+            <>
+              <Group title="Spotify">
+                <div className="setting">
+                  <Label info={running === 'native' ? 'Vergisst die Anmeldung auf diesem Rechner. Du meldest dich danach wieder im Browser an; deine Einstellungen bleiben.' : undefined}>Abmelden</Label>
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    onClick={() => {
+                      onClose()
+                      run((api) => api.logout())
+                    }}
+                  >
+                    Abmelden
                   </button>
+                </div>
+                {/* The web player's session is more than its login; with Rustify's own engine, logging out is all there is. */}
+                {running === 'web' && (
+                  <div className="setting">
+                    <Label info="Hilft, wenn Titel nach wenigen Sekunden überspringen. Du meldest dich danach neu an; deine Einstellungen bleiben.">Sitzung zurücksetzen</Label>
+                    {confirmReset ? (
+                      <span className="setting-actions">
+                        <button type="button" className="pill-btn" onClick={() => setConfirmReset(false)}>
+                          Abbrechen
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-btn is-danger"
+                          onClick={() => {
+                            onClose()
+                            freshLogin()
+                          }}
+                        >
+                          Zurücksetzen
+                        </button>
+                      </span>
+                    ) : (
+                      <button type="button" className="pill-btn" onClick={() => setConfirmReset(true)}>
+                        Zurücksetzen …
+                      </button>
+                    )}
+                  </div>
                 )}
-              </div>
-            </Group>
+              </Group>
+
+              <Group title="Verbindung zu Spotify">
+                <Choice
+                  label="Engine"
+                  info="Rust ist Rustifys eigene Engine: schlank, mit Anmeldung im Browser, nur für Spotify Premium. Web-Player lässt Spotifys Webseite unsichtbar im Hintergrund laufen, falls die eigene Engine einmal nicht will. Jede hat ihre eigene Anmeldung."
+                  value={wantedEngine ?? running}
+                  options={[
+                    ['native', 'Rust'],
+                    ['web', 'Web-Player']
+                  ]}
+                  onChange={(chosen) => setWantedEngine(chosen === running ? null : chosen)}
+                />
+                {wantedEngine && (
+                  <div className="setting">
+                    <span className="setting-label">Dafür startet die App neu.</span>
+                    <span className="setting-actions">
+                      <button type="button" className="pill-btn" disabled={restarting} onClick={() => setWantedEngine(null)}>
+                        Abbrechen
+                      </button>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={restarting}
+                        onClick={() => {
+                          setRestarting(true)
+                          switchEngine(wantedEngine).catch(() => setRestarting(false))
+                        }}
+                      >
+                        Neu starten
+                      </button>
+                    </span>
+                  </div>
+                )}
+              </Group>
+            </>
           )}
 
           {tab === 'keys' && (

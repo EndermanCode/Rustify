@@ -11,6 +11,7 @@ import { cache } from '../cache'
 import { Art, Cards, Empty, Loading, Thumb, TrackRows } from '../components/lists'
 import { likedByArtistContext } from '../../core/liked'
 import { useLikedBy } from '../likedSongs'
+import { setLiked } from '../likes'
 import { Segmented } from '../components/Segmented'
 import { notify, play, playerNow, toggle, useContextMark, useEngineData, useIsPending, usePlayerValue } from '../player'
 
@@ -266,7 +267,7 @@ export function ListView({ uri }: { uri: string }) {
   const live = isDj || (list.kind === 'playlist' && list.editable === false && list.total === 0)
   const canRemove = liked || (list.kind === 'playlist' && list.editable !== false)
   const remove = (track: Track): void => {
-    const done = liked ? engine.api.likedRemove([track.uri]) : engine.api.playlistRemove(list.contextUri, [{ uri: track.uri, uid: track.uid }])
+    const done = liked ? setLiked(track.uri, false) : engine.api.playlistRemove(list.contextUri, [{ uri: track.uri, uid: track.uid }])
     done.then(
       () => {
         // The entry disappears at once; Spotify's own list no longer has it either.

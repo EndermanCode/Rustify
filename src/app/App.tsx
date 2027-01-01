@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { engine } from '../platform/engine'
 import { rememberedLibrary } from './cache'
 import { Background } from './components/Background'
@@ -16,9 +17,9 @@ import { TitleBar } from './components/TitleBar'
 import { TransportBar } from './components/TransportBar'
 import { REDUCED_MOTION } from './motion'
 import { NavContext, RouteContext, routeForUri, sameRoute, useNav, useRoute, type Nav, type Route } from './nav'
-import { PlayerProvider, playerNow, positionNow, run, setVolume, toggle, useEngineData, usePlayback, usePlayerValue, useTrack } from './player'
+import { PlayerProvider, changeVolume, playerNow, run, seekBy, toggle, toggleMute, useEngineData, usePlayback, usePlayerValue, useTrack } from './player'
 import { usePresence } from './presence'
-import { freshLogin } from './session'
+import { freshLogin, reasonOf, switchEngine, useNativeEngine } from './session'
 import { getSettings, updateSettings, useSettings } from './settings'
 import { applyAccent, paletteOf } from './theme/accent'
 import { useUpdate } from './update'
@@ -27,7 +28,49 @@ import { MiniPlayer } from './views/MiniPlayer'
 import { NowPlaying } from './views/NowPlaying'
 import { SidePanel } from './views/SidePanel'
 
-function Login({ waiting }: { waiting: boolean }) {
+/** Goes over to the other engine, for when the one at work does not get anywhere. The app starts anew for it. */
+function OtherEngine({ native }: { native: boolean }) {
+  const [restarting, setRestarting] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const change = (): void => {
+    setRestarting(true)
+    switchEngine(native ? 'web' : 'native').catch((err: unknown) => {
+      setRestarting(false)
+      setFailure(reasonOf(err))
+    })
+  }
+  return (
+    <>
+      {failure && <SetupProblem text={`Die Engine konnte nicht gewechselt werden: ${failure}`} />}
+      <button type="button" className="setup-other" disabled={restarting} onClick={change}>
+        {restarting ? 'Die App startet neu …' : native ? 'Klappt nicht? Stattdessen Spotifys Web-Player verwenden' : 'Klappt nicht? Stattdessen die Rust-Engine verwenden'}
+      </button>
+    </>
+  )
+}
+
+function SetupProblem({ text }: { text: string }) {
+  return (
+    <p className="setup-problem" role="alert">
+      <WarningIcon size={18} />
+      <span>{text}</span>
+    </p>
+  )
+}
+
+interface LoginProps {
+  /** Nobody knows yet whether someone is logged in. */
+  waiting: boolean
+  /** Rustify's own engine is at work: its login is in the user's browser, and it has no window to show. */
+  native: boolean
+  /** Why the login could not be brought up. */
+  failure: string | null
+  onShow(): Promise<boolean>
+}
+
+function Login({ waiting, native, failure, onShow }: LoginProps) {
+  const reported = usePlayerValue((data) => data.status.problem ?? null)
+  const problem = failure ?? reported
   // If Spotify takes unusually long, offer its window so the user can see what is going on there.
   const [slow, setSlow] = useState(false)
   useEffect(() => {
@@ -35,6 +78,13 @@ function Login({ waiting }: { waiting: boolean }) {
     const t = setTimeout(() => setSlow(true), 12_000)
     return () => clearTimeout(t)
   }, [waiting])
+  // The browser was asked to open; what happens there only shows once it is done, or went wrong.
+  const [inBrowser, setInBrowser] = useState(false)
+  useEffect(() => {
+    if (problem) setInBrowser(false)
+  }, [problem])
+  const logIn = (): void => void onShow().then((shown) => setInBrowser(native && shown))
+  const stuck = slow || problem !== null
 
   return (
     <main className="setup">
@@ -45,9 +95,10 @@ function Login({ waiting }: { waiting: boolean }) {
         {waiting ? (
           <>
             <h1>Verbinde mit Spotify …</h1>
-            <p>{slow ? 'Das dauert länger als üblich. Im Spotify-Fenster siehst du, woran es hängt.' : 'Einen Moment, der Player startet.'}</p>
-            {slow ? (
-              <button type="button" className="primary" onClick={() => void engine.showLogin(true)}>
+            <p>{!slow ? 'Einen Moment, der Player startet.' : native ? 'Das dauert länger als üblich. Besteht eine Internetverbindung?' : 'Das dauert länger als üblich. Im Spotify-Fenster siehst du, woran es hängt.'}</p>
+            {problem && <SetupProblem text={problem} />}
+            {slow && !native ? (
+              <button type="button" className="primary" onClick={logIn}>
                 Spotify-Fenster zeigen
               </button>
             ) : (
@@ -57,12 +108,20 @@ function Login({ waiting }: { waiting: boolean }) {
         ) : (
           <>
             <h1>Bei Spotify anmelden</h1>
-            <p>Die Anmeldung läuft in einem eigenen Fenster direkt auf Spotifys Seite. Dein Passwort sieht nur Spotify; danach schließt sich das Fenster von selbst.</p>
-            <button type="button" className="primary" onClick={() => void engine.showLogin(true)}>
-              Anmeldefenster öffnen
+            <p>
+              {!native
+                ? 'Die Anmeldung läuft in einem eigenen Fenster direkt auf Spotifys Seite. Dein Passwort sieht nur Spotify; danach schließt sich das Fenster von selbst.'
+                : inBrowser
+                  ? 'Dein Browser ist offen. Melde dich dort bei Spotify an; sobald das erledigt ist, geht es hier von selbst weiter.'
+                  : 'Die Anmeldung läuft in deinem Browser direkt auf Spotifys Seite. Dein Passwort sieht nur Spotify. Du brauchst Spotify Premium.'}
+            </p>
+            {problem && <SetupProblem text={problem} />}
+            <button type="button" className="primary" onClick={logIn}>
+              {!native ? 'Anmeldefenster öffnen' : inBrowser ? 'Browser noch einmal öffnen' : 'Im Browser anmelden'}
             </button>
           </>
         )}
+        {(!waiting || stuck) && <OtherEngine native={native} />}
       </section>
     </main>
   )
@@ -199,6 +258,19 @@ function ToastView() {
   )
 }
 
+/** Says quietly that there is no connection to Spotify, and why, while someone is logged in. */
+function ConnectionNote() {
+  const problem = usePlayerValue((data) => (data.status.ready ? null : (data.status.problem ?? null)))
+  const shown = usePresence(problem, 220)
+  if (!shown.value) return null
+  return (
+    <p className="connection-note material-thick" role="status" data-state={shown.closing ? 'closing' : 'open'}>
+      <WarningIcon size={15} />
+      <span>{shown.value}</span>
+    </p>
+  )
+}
+
 type Direction = 'forward' | 'back'
 
 function useHistory(startUri: string | null): Nav & { route: Route; back(): void; forward(): void; canBack: boolean; canForward: boolean; direction: Direction } {
@@ -282,10 +354,27 @@ function Shell() {
   const hideNowPlaying = useCallback(() => setNowPlaying(false), [])
   const flipNowPlaying = useCallback(() => setNowPlaying((v) => !v), [])
 
-  // Spotify's own window is only needed while logged out.
+  const native = useNativeEngine()
+  const [loginFailure, setLoginFailure] = useState<string | null>(null)
+  const showLogin = useCallback(
+    (visible: boolean): Promise<boolean> =>
+      engine.showLogin(visible).then(
+        () => {
+          setLoginFailure(null)
+          return true
+        },
+        (err: unknown) => {
+          setLoginFailure(`Die Anmeldung konnte nicht geöffnet werden: ${reasonOf(err)}`)
+          return false
+        }
+      ),
+    []
+  )
+  // Spotify's own window is only needed while logged out. The user's browser, where the login of
+  // Rustify's own engine happens, is opened when they ask for it and never by itself.
   useEffect(() => {
-    if (knownLoggedIn !== null) void engine.showLogin(!knownLoggedIn)
-  }, [knownLoggedIn])
+    if (knownLoggedIn !== null && !native) void showLogin(!knownLoggedIn)
+  }, [knownLoggedIn, native, showLogin])
 
   useEffect(() => {
     void engine.shell.setCloseToTray(getSettings().closeToTray)
@@ -350,9 +439,19 @@ function Shell() {
       return
     }
     if (!loggedIn) return
-    if (ctrl && key === 'k') return done(), setNowPlaying(false), void setTimeout(() => window.dispatchEvent(new Event(FOCUS_SEARCH)))
+    if (ctrl && key === 'k') {
+      done()
+      // At once and not a moment later, or the first letters typed would go nowhere. While Now Playing
+      // or a panel is over it, the field could not take the cursor, so those go first.
+      flushSync(() => {
+        setNowPlaying(false)
+        setSettingsOpen(false)
+        setJamOpen(false)
+      })
+      return void window.dispatchEvent(new Event(FOCUS_SEARCH))
+    }
     // Only where a list is open is there anything listening for it.
-    if (ctrl && key === 'f' && !sheetOpen) return done(), void window.dispatchEvent(new Event(FOCUS_LIST_SEARCH))
+    if (ctrl && key === 'f' && !sheetOpen && !settingsOpen && !jamOpen) return done(), void window.dispatchEvent(new Event(FOCUS_LIST_SEARCH))
     if (ctrl && key === 'l') return done(), setNowPlaying((v) => !v)
     if (ctrl && key === 'm') return done(), setMini(!mini)
     if (ctrl && key === ',') return done(), setSettingsOpen((v) => !v)
@@ -365,15 +464,13 @@ function Shell() {
     if (ctrl && e.key === 'ArrowRight') return done(), run((api) => api.next())
     if (ctrl && e.key === 'ArrowLeft') return done(), run((api) => api.previous())
     if (ctrl && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && state.volume !== null) {
-      const volume = Math.min(1, Math.max(0, state.volume + (e.key === 'ArrowUp' ? 0.05 : -0.05)))
-      return done(), setVolume(volume)
+      return done(), changeVolume(e.key === 'ArrowUp' ? 0.05 : -0.05)
     }
     if (ctrl || e.altKey) return
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      const to = Math.min(Math.max(positionNow() + (e.key === 'ArrowRight' ? 5000 : -5000), 0), state.track.durationMs)
-      return done(), run((api) => api.seek(to))
+      return done(), seekBy(e.key === 'ArrowRight' ? 5000 : -5000)
     }
-    if (key === 'm' && state.volume !== null) return setVolume(state.volume === 0 ? 0.6 : 0)
+    if (key === 'm' && state.volume !== null) return toggleMute()
     if (e.code === 'Space' && !target?.closest('button, [role=slider], [role=switch], [role=radio]')) return done(), toggle()
   }
   // The side buttons of a mouse go back and forward, as in a browser.
@@ -409,7 +506,7 @@ function Shell() {
       <>
         {background}
         <TitleBar />
-        <Login waiting={knownLoggedIn === null} />
+        <Login waiting={knownLoggedIn === null} native={native} failure={loginFailure} onShow={() => showLogin(true)} />
       </>
     )
   }
@@ -477,6 +574,7 @@ function Shell() {
 
       <div className="dock">
         <ToastView />
+        <ConnectionNote />
         {blocked && (
           <div className="alert material-thick" role="alert">
             <WarningIcon size={22} />
@@ -484,7 +582,7 @@ function Shell() {
               <strong>Spotify verweigert gerade die Wiedergabe</strong>
               <p>Titel würden nach wenigen Sekunden überspringen, deshalb wurde pausiert. Eine neue Anmeldung behebt das in der Regel.</p>
             </div>
-            <button type="button" className="primary" onClick={() => void freshLogin()}>
+            <button type="button" className="primary" onClick={freshLogin}>
               Neu anmelden
             </button>
           </div>

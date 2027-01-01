@@ -107,7 +107,16 @@ export function createMockEngine(): Engine {
       { id: 'speaker', name: 'Wohnzimmer', kind: 'speaker', active: false, here: false }
     ]
   }
-  const status: EngineStatus = { loggedIn: !params.has('login'), ready: true, blocked: params.has('blocked') }
+  // `?native` stands for Rustify's own engine, whose login is in the browser; without it, for Spotify's
+  // web player. `?waiting` never gets to know whether anyone is logged in. `?problem=…` says why there
+  // is no connection, or why the login failed.
+  const problem = params.has('problem') ? params.get('problem') || 'Keine Verbindung zu Spotify. Ich versuche es weiter.' : undefined
+  let status: EngineStatus = { loggedIn: params.has('waiting') ? null : !params.has('login'), ready: !problem && !params.has('waiting'), blocked: params.has('blocked'), native: params.has('native'), ...(problem ? { problem } : {}) }
+  const statusHandlers = new Set<(s: EngineStatus) => void>()
+  const setStatus = (patch: Partial<EngineStatus>): void => {
+    status = { ...status, ...patch }
+    statusHandlers.forEach((h) => h(status))
+  }
   const stateHandlers = new Set<(s: PlayerState) => void>()
   // The real engine's state crosses from one window to the other, so every announcement is made of
   // new objects all the way down. A copy does the same here; handing out the same objects would make
@@ -224,7 +233,23 @@ export function createMockEngine(): Engine {
       await later(undefined)
       jam = null
     },
-    logout: async () => {}
+    logout: async () => setStatus({ loggedIn: false })
+  }
+
+  // `?lag=ms` has commands take effect that much later, the way they do with Spotify in between.
+  // `?refuse` has every one of them fail after that time, and nothing change.
+  const lag = Number(params.get('lag')) || 0
+  if (lag > 0 || params.has('refuse')) {
+    const commands = ['play', 'queueAdd', 'toggle', 'pause', 'resume', 'next', 'previous', 'seek', 'setShuffle', 'setRepeat', 'setVolume', 'likedAdd', 'likedRemove', 'playlistAdd', 'playlistRemove'] as const
+    for (const name of commands) {
+      const command = api[name] as (...args: unknown[]) => Promise<void>
+      const late = async (...args: unknown[]): Promise<void> => {
+        await new Promise((done) => setTimeout(done, lag))
+        if (params.has('refuse')) throw new Error('Spotify hat nicht geantwortet.')
+        return command(...args)
+      }
+      Object.assign(api, { [name]: late })
+    }
   }
 
   let autostart = false
@@ -236,10 +261,15 @@ export function createMockEngine(): Engine {
       return () => stateHandlers.delete(handler)
     },
     onStatus(handler) {
+      statusHandlers.add(handler)
       setTimeout(() => handler(status), 0)
-      return () => {}
+      return () => statusHandlers.delete(handler)
     },
-    showLogin: async () => {},
+    // `?nologin` is a login that cannot even be opened. With `?native` the login goes through after a while.
+    async showLogin(visible) {
+      if (visible && params.has('nologin')) throw new Error('Es wurde kein Browser gefunden.')
+      if (visible && status.native) setTimeout(() => setStatus({ loggedIn: true, ready: true, problem: undefined }), 2500)
+    },
     shell: {
       native: params.has('chrome'),
       minimize() {},
@@ -254,7 +284,14 @@ export function createMockEngine(): Engine {
       },
       autostart: async () => autostart,
       setAutostart: async (enabled) => void (autostart = enabled),
-      resetSession: async () => {},
+      resetSession: async () => setStatus({ loggedIn: false }),
+      // The preview has one page for both engines: starting anew with the other one is another address.
+      async restart() {
+        const address = new URL(location.href)
+        if (status.native) address.searchParams.delete('native')
+        else address.searchParams.set('native', '')
+        location.href = address.href
+      },
       version: async () => 'Vorschau',
       // `?update` pretends a newer version is out.
       checkUpdate: async (dev) => (params.has('update') ? (dev ? '9.9.9-dev.3' : '9.9.9') : null),

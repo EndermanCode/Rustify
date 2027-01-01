@@ -17,7 +17,9 @@ export class SpringValue implements Motion {
 
   constructor(
     initial: number,
-    private readonly onChange: (x: number) => void
+    private readonly onChange: (x: number) => void,
+    /** How near to its target the value has to be to count as there, in its own units; for pixels, half of one. */
+    private readonly precision = 0.5
   ) {
     this.x = this.target = initial
   }
@@ -72,7 +74,7 @@ export class SpringValue implements Motion {
   private readonly tick = (now: number): void => {
     stepSpring(this, this.target, this.spring, (now - this.last) / 1000)
     this.last = now
-    if (isSettled(this, this.target)) {
+    if (isSettled(this, this.target, this.precision)) {
       this.x = this.target
       this.v = 0
       this.frame = 0
