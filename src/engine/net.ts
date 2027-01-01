@@ -23,6 +23,8 @@ export const session = {
   connectionId: null as string | null,
   loggedIn: null as boolean | null,
   cluster: null as Json,
+  /** When that arrived. */
+  clusterAt: 0,
   templates: {} as Record<string, GqlTemplate>,
   /** Diagnostics: the last player command the page itself sent. */
   lastPageCommand: null as Json,
@@ -157,6 +159,7 @@ function headerObject(headers: HeadersInit | null | undefined): Record<string, s
 function setCluster(cluster: Json): void {
   if (!cluster?.player_state) return
   session.cluster = cluster
+  session.clusterAt = Date.now()
   session.clusterUpdates++
   reach('state')
   listeners.cluster()

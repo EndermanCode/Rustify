@@ -344,9 +344,10 @@ export function hasLiveDevice(cluster: Json, ownDevice: string | null): boolean 
 /**
  * @param cluster Spotify's "connect state": the playback state shared by all of the user's devices
  * @param ownDevice this app's device id
- * @param now `Date.now()` when the cluster was received
+ * @param now `Date.now()`
+ * @param received `Date.now()` when the cluster arrived, if that was earlier
  */
-export function stateFromCluster(cluster: Json, ownDevice: string | null, now: number): PlayerState {
+export function stateFromCluster(cluster: Json, ownDevice: string | null, now: number, received = now): PlayerState {
   const ps = cluster?.player_state ?? {}
   const active: string | null = cluster?.active_device_id || null
   const device = active ? (cluster?.devices?.[active] ?? null) : null
@@ -356,7 +357,8 @@ export function stateFromCluster(cluster: Json, ownDevice: string | null, now: n
   const isPlaying = ps.is_playing === true && ps.is_paused !== true && hasLiveDevice(cluster, ownDevice)
   // The position is valid at the server's `timestamp`; the server's own clock tells how stale it is,
   // which avoids depending on this machine's clock being in sync with Spotify's.
-  const age = isPlaying ? Math.max(0, Number(cluster?.server_timestamp_ms ?? ps.timestamp) - Number(ps.timestamp)) : 0
+  // Spotify only says something when something changes; since it did, the track has played on.
+  const age = isPlaying ? Math.max(0, Number(cluster?.server_timestamp_ms ?? ps.timestamp) - Number(ps.timestamp)) + Math.max(0, now - received) : 0
   const options = ps.options ?? {}
   const djSpeaking = ps.context_uri === DJ_URI && isNarration(ps.track)
   return {

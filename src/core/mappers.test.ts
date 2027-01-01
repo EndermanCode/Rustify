@@ -236,6 +236,9 @@ describe('stateFromCluster', () => {
 
   it('advances the position by the age of the state while playing, not while paused', () => {
     expect(stateFromCluster(cluster(), 'me', 0).positionMs).toBe(31_000)
+    // Heard four seconds ago: nothing new since means that it plays on, not that it stands still.
+    expect(stateFromCluster(cluster(), 'me', 9000, 5000).positionMs).toBe(35_000)
+    expect(stateFromCluster(cluster({}, { is_paused: true }), 'me', 9000, 5000).positionMs).toBe(30_000)
     const paused = stateFromCluster(cluster({}, { is_paused: true }), 'me', 0)
     expect(paused).toMatchObject({ isPlaying: false, positionMs: 30_000 })
   })

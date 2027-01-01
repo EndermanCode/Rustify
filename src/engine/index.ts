@@ -54,7 +54,7 @@ function start(): void {
   function state(): PlayerState | null {
     if (!session.cluster) return null
     const now = Date.now()
-    const next = stateFromCluster(session.cluster, session.deviceId, now)
+    const next = stateFromCluster(session.cluster, session.deviceId, now, session.clusterAt)
     // The state of another device names tracks by uri only; titles and covers are loaded separately.
     // The whole queue is asked for, nearest track first: the lists in the UI scroll through all of it.
     const bare = [next.track, ...next.queue].filter((t): t is Track => !!t && t.uri.startsWith('spotify:track:') && (!t.name || !t.cover))

@@ -259,7 +259,11 @@ function paced(key: string, send: () => Promise<void>): Promise<void> {
       if (!job) return
       lastStart = Date.now()
       lastSent = job.key
-      job.send().then(job.done, job.fail)
+      job.send().then(job.done, (err: unknown) => {
+        // Nothing was started, so asking for it again is no double click.
+        if (lastSent === job.key) lastSent = ''
+        job.fail(err)
+      })
     }, Math.max(0, lastStart + START_GAP_MS - Date.now()))
   })
 }
