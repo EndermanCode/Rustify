@@ -8,7 +8,7 @@
 mod ask;
 mod changes;
 mod gql;
-mod ids;
+pub(crate) mod ids;
 mod jam;
 mod library;
 mod liked;

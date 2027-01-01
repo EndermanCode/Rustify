@@ -30,6 +30,10 @@ winreg = "0.56"
 # The buttons under the window's preview in the taskbar.
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
+# Ends the session instead of the whole app when an account is not a Premium one; see its RUSTIFY.md.
+[patch.crates-io]
+librespot-core = { path = "vendor/librespot-core" }
+
 [workspace]
 members = ["engine"]
 exclude = ["vendor"]

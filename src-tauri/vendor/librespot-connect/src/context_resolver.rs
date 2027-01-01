@@ -138,11 +138,16 @@ impl ContextResolver {
         }
     }
 
+    /// Rustify: like [`ContextResolver::add`], also if it failed a moment ago: the user asks for it
+    pub fn add_again(&mut self, resolve: ResolveContext) {
+        self.unavailable_contexts.remove(&resolve);
+        self.add(resolve)
+    }
+
     pub fn add(&mut self, resolve: ResolveContext) {
-        let last_try = self
-            .unavailable_contexts
-            .get(&resolve)
-            .map(|i| i.duration_since(Instant::now()));
+        // Rustify: this was the other way round and always 0, so that a list that failed once was
+        // never asked for again
+        let last_try = self.unavailable_contexts.get(&resolve).map(|i| i.elapsed());
 
         let last_try = if matches!(last_try, Some(last_try) if last_try > RETRY_UNAVAILABLE) {
             let _ = self.unavailable_contexts.remove(&resolve);

@@ -1,6 +1,6 @@
 use crate::{
-    core::{Error, SpotifyUri},
-    protocol::player::ProvidedTrack,
+    core::{Error, SpotifyUri, dealer::protocol::SkipTo},
+    protocol::{context_track::ContextTrack, player::ProvidedTrack},
     state::{
         ConnectState, SPOTIFY_MAX_NEXT_TRACKS_SIZE, SPOTIFY_MAX_PREV_TRACKS_SIZE, StateError,
         context::ContextType,
@@ -160,6 +160,106 @@ impl<'ct> ConnectState {
         self.update_restrictions();
 
         Ok(Some(self.player().index.track))
+    }
+
+    /// Rustify: moves ahead to one entry of what comes next, told by its uid, or by its uri when that
+    /// is not known here. What lies in between is passed over, except for what the user queued: that
+    /// still comes, unless the entry itself is from the queue. A track of the list that is further
+    /// away than the next ones reach is found as well.
+    pub fn skip_to(&mut self, uri: &str, uid: &str) -> Result<(), Error> {
+        let playable =
+            |t: &ProvidedTrack| !t.is_unavailable() && !t.uid.starts_with(IDENTIFIER_DELIMITER);
+        let next_tracks = self.next_tracks();
+        let position = next_tracks
+            .iter()
+            .position(|t| !uid.is_empty() && t.uid == uid && playable(t))
+            .or_else(|| next_tracks.iter().position(|t| t.uri == uri && playable(t)));
+
+        let Some(position) = position else {
+            let ctx = self.get_context(ContextType::Default)?;
+            let index = Self::find_index_in_context(ctx, |t| t.uri == uri && playable(t))?;
+            self.set_active_context(ContextType::Default);
+            self.set_current_track(index)?;
+            return self.reset_playback_to_position(Some(index));
+        };
+
+        let next_tracks = self.next_tracks_mut();
+        let target = next_tracks.remove(position);
+        let (queued, passed): (Vec<_>, Vec<_>) =
+            next_tracks.drain(..position).partition(|t| t.is_queue());
+        if !target.is_queue() {
+            next_tracks.splice(0..0, queued);
+        }
+        next_tracks.insert(0, target);
+
+        if let Some(old_track) = self.player_mut().track.take() {
+            if old_track.is_context() || old_track.is_autoplay() {
+                self.push_prev(old_track)
+            }
+        }
+        for track in passed {
+            self.push_prev(track)
+        }
+
+        self.next_track().map(|_| ())
+    }
+
+    /// Rustify: where to start when the entry asked for was not found by its uid: at the track of that
+    /// uri (the one closest to the index, should it be there more than once), or at the index
+    pub fn fallback_index(&self, wanted: &SkipTo) -> usize {
+        let index = wanted.track_index.unwrap_or_default() as usize;
+        let Ok(ctx) = self.get_context(ContextType::Default) else {
+            return index;
+        };
+        ctx.tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| wanted.track_uri.as_ref() == Some(&t.uri))
+            .map(|(i, _)| i)
+            .min_by_key(|i| i.abs_diff(index))
+            .unwrap_or(if index < ctx.tracks.len() { index } else { 0 })
+    }
+
+    /// Rustify: makes the track asked for the current one if the list does not have it; the list then
+    /// follows after it
+    pub fn ensure_current(&mut self, wanted: &SkipTo) -> Result<(), Error> {
+        let Some(uri) = wanted.track_uri.as_ref().filter(|uri| !uri.is_empty()) else {
+            return Ok(());
+        };
+        let ctx = self.get_context(ContextType::Default)?;
+        if ctx.tracks.iter().any(|t| &t.uri == uri) {
+            return Ok(());
+        }
+        let wanted = ContextTrack {
+            uri: Some(uri.clone()),
+            ..Default::default()
+        };
+        let track =
+            self.context_to_provided_track(&wanted, None, None, None, Some(Provider::Queue))?;
+        if let Some(first) = self.player_mut().track.take() {
+            let after_queue = self
+                .next_tracks()
+                .iter()
+                .take_while(|t| t.is_queue())
+                .count();
+            self.next_tracks_mut().insert(after_queue, first);
+        }
+        self.player_mut().index.clear();
+        self.set_track(track);
+        self.update_queue_revision();
+        Ok(())
+    }
+
+    pub fn has_prev_track(&self) -> bool {
+        self.prev_tracks()
+            .iter()
+            .any(|t| !t.uid.starts_with(IDENTIFIER_DELIMITER))
+    }
+
+    /// Rustify: takes back the last times a track was marked as unavailable
+    pub fn forgive_unavailable(&mut self, count: usize) {
+        let keep = self.unavailable_uri.len().saturating_sub(count);
+        self.unavailable_uri.truncate(keep);
     }
 
     /// Move to the prev track
