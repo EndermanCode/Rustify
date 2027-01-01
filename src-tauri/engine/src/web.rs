@@ -9,10 +9,15 @@ use futures_util::future::BoxFuture;
 use http::{header, HeaderName, HeaderValue, Method};
 use http_body_util::BodyExt;
 use librespot_core::Session;
-use std::{sync::RwLock, time::Duration};
+use std::{io::Read, sync::RwLock, time::Duration};
 
 /// How long one request may take before it counts as lost.
 const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// What Spotify's page sends depends on who asks for it, and this is who the web player is made for.
+const BROWSER: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+/// The most that is read of a public answer; Spotify's largest script has a few megabytes.
+const LARGEST: u64 = 20 << 20;
 
 pub const NOT_READY: &str = "Spotify-Sitzung noch nicht bereit";
 
@@ -97,25 +102,30 @@ impl SpotifyWeb {
     }
 
     async fn send(&self, ask: Ask) -> Result<Answer, String> {
-        let session = self.session().ok_or(NOT_READY)?;
         let text = |err: librespot_core::Error| err.to_string();
-        let (url, signed) = match ask.target {
-            Target::Spclient(path) => (session.spclient().base_url().await.map_err(text)? + &path, true),
-            Target::Signed(url) => (url, true),
-            Target::Public(url) => (url, false),
+        let (session, url) = match &ask.target {
+            Target::Public(url) => {
+                let url = url.clone();
+                return tokio::task::spawn_blocking(move || fetch(ask, &url)).await.map_err(|err| err.to_string())?;
+            }
+            Target::Signed(url) if !may_be_signed(url) => return Err("Diese Adresse bekommt das Login nicht.".into()),
+            Target::Signed(url) => (self.session().ok_or(NOT_READY)?, url.clone()),
+            Target::Spclient(path) => {
+                let session = self.session().ok_or(NOT_READY)?;
+                let base = session.spclient().base_url().await.map_err(text)?;
+                (session, base + path)
+            }
         };
         let mut request = http::Request::builder().method(ask.method).uri(url).body(Bytes::from(ask.body)).map_err(|err| err.to_string())?;
         let headers = request.headers_mut();
         for (name, value) in ask.headers {
             headers.insert(HeaderName::from_static(name), HeaderValue::from_str(&value).map_err(|err| err.to_string())?);
         }
-        if signed {
-            let token = session.login5().auth_token().await.map_err(text)?;
-            headers.insert(header::AUTHORIZATION, HeaderValue::from_str(&format!("{} {}", token.token_type, token.access_token)).map_err(|err| err.to_string())?);
-            // The services answer without it as well, for now.
-            if let Ok(Ok(token)) = session.spclient().client_token().await.map(|token| HeaderValue::from_str(&token)) {
-                headers.insert("client-token", token);
-            }
+        let token = session.login5().auth_token().await.map_err(text)?;
+        headers.insert(header::AUTHORIZATION, HeaderValue::from_str(&format!("{} {}", token.token_type, token.access_token)).map_err(|err| err.to_string())?);
+        // The services answer without it as well, for now.
+        if let Ok(Ok(token)) = session.spclient().client_token().await.map(|token| HeaderValue::from_str(&token)) {
+            headers.insert("client-token", token);
         }
         let answer = session.http_client().request_fut(request).map_err(text)?.await.map_err(|err| err.to_string())?;
         let status = answer.status().as_u16();
@@ -123,6 +133,28 @@ impl SpotifyWeb {
         let body = answer.into_body().collect().await.map_err(|err| err.to_string())?.to_bytes();
         Ok(Answer { status, retry_after, body })
     }
+}
+
+/// Whether a request to this address may carry the login: only to Spotify, and never to its public Web API.
+fn may_be_signed(url: &str) -> bool {
+    let Ok(uri) = url.parse::<http::Uri>() else { return false };
+    let host = uri.host().unwrap_or_default();
+    uri.scheme_str() == Some("https") && host.ends_with(".spotify.com") && host != "api.spotify.com"
+}
+
+/// Asks for something public, with nothing of the login. Waits, so it must not run among the engine's tasks.
+fn fetch(ask: Ask, url: &str) -> Result<Answer, String> {
+    let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).https_only(true).redirects(2).user_agent(BROWSER).build();
+    let request = ask.headers.iter().fold(agent.request(ask.method.as_str(), url), |request, (name, value)| request.set(name, value));
+    let answer = match request.send_bytes(&ask.body) {
+        Ok(answer) | Err(ureq::Error::Status(_, answer)) => answer,
+        Err(err) => return Err(err.to_string()),
+    };
+    let status = answer.status();
+    let retry_after = answer.header("retry-after").and_then(|value| value.parse().ok()).map(Duration::from_secs);
+    let mut body = Vec::new();
+    answer.into_reader().take(LARGEST).read_to_end(&mut body).map_err(|err| err.to_string())?;
+    Ok(Answer { status, retry_after, body: body.into() })
 }
 
 impl Web for SpotifyWeb {
@@ -140,6 +172,19 @@ impl Web for SpotifyWeb {
 
     fn connection_id(&self) -> Option<String> {
         self.session().map(|session| session.connection_id()).filter(|id| !id.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_login_goes_to_spotifys_own_interfaces_only() {
+        assert!(may_be_signed("https://api-partner.spotify.com/pathfinder/v2/query"));
+        for url in ["https://api.spotify.com/v1/me", "http://api-partner.spotify.com/", "https://evil.org/.spotify.com", "https://x.spotify.com@evil.org/", "https://evilspotify.com/", "nonsense"] {
+            assert!(!may_be_signed(url), "{url}");
+        }
     }
 }
 

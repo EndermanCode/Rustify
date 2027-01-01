@@ -23,6 +23,8 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+# Fetches the web player's public scripts the way a browser does; librespot's client always says it is Spotify's app.
+ureq = { version = "2", features = ["native-certs"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
