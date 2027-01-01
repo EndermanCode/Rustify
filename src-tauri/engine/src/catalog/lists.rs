@@ -218,7 +218,7 @@ impl Catalog {
         let account = self.account();
         let mut ways = self.ask.ways("artist");
         let by_gql = async {
-            let variables = json!({ "uri": uri, "locale": "", "includePrerelease": true, "preReleaseV2": false });
+            let variables = json!({ "uri": uri, "locale": "", "includePrerelease": true, "preReleaseV2": false, "includeMusicVideoPreviews": false });
             let page = map::artist_from_gql(&self.gql.query("queryArtistOverview", variables).await?);
             if page.uri == uri && !page.name.is_empty() { Ok(page) } else { Err(Fail::Unreadable("no artist")) }
         };

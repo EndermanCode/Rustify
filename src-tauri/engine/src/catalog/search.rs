@@ -31,7 +31,8 @@ impl Catalog {
     async fn search_by_gql(&self, query: &str) -> std::result::Result<SearchResults, Fail> {
         let common = json!({
             "offset": 0, "limit": HITS, "numberOfTopResults": HITS, "includeAudiobooks": false, "includeAuthors": false,
-            "includePreReleases": false, "includeArtistHasConcertsField": false, "includeLocalConcertsField": false
+            "includePreReleases": false, "includeAlbumPreReleases": false, "includeEpisodeContentRatingsV2": false,
+            "includeArtistHasConcertsField": false, "includeLocalConcertsField": false
         });
         let with = |more: Value| {
             let mut all = common.clone();

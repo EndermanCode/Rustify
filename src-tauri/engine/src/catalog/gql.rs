@@ -1,8 +1,8 @@
 //! Spotify's GraphQL interface, as its web player uses it. Operations are "persisted queries": a request
 //! names one and gives the hash of its text, which is read out of the web player's scripts.
 //!
-//! The variables of the operations are written down from what the web player is known to send; there is
-//! nothing in librespot to check them against.
+//! The variables of the operations are written down from what the web player's scripts send. One that
+//! Spotify requires and does not get makes it refuse the whole question.
 
 use super::{
     ask::{Again, Asker, Fail},
@@ -259,7 +259,7 @@ fn refusal(answer: &Value) -> Option<Fail> {
 
 /// The variables of a question about a stretch of a list or album.
 pub fn stretch(uri: &str, offset: usize, limit: usize) -> Value {
-    json!({ "uri": uri, "offset": offset, "limit": limit, "locale": "", "enableWatchFeedEntrypoint": false })
+    json!({ "uri": uri, "offset": offset, "limit": limit, "locale": "", "enableWatchFeedEntrypoint": false, "includeEpisodeContentRatingsV2": false })
 }
 
 
@@ -312,6 +312,27 @@ mod tests {
 
     fn times(web: &FakeWeb, part: &str) -> usize {
         web.asked.lock().unwrap().iter().filter(|ask| url(ask).contains(part)).count()
+    }
+
+    /// Against the web player as it is today, without an account:
+    /// `cargo test -p rustify-engine -- --ignored --nocapture todays_web_player`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "asks Spotify"]
+    async fn finds_every_operation_in_todays_web_player() {
+        let report: crate::catalog::Report = Arc::new(|step, detail| println!("{step} {detail}"));
+        let operations = Operations {
+            ask: Arc::new(Asker::new(Arc::new(crate::web::SpotifyWeb::default()), report)),
+            hashes: Default::default(),
+            scan: Default::default(),
+            cache: None,
+        };
+        let mut missing = Vec::new();
+        for name in OPERATIONS {
+            if operations.hash(name, None).await.is_none() {
+                missing.push(name);
+            }
+        }
+        assert!(missing.is_empty(), "not found: {missing:?}");
     }
 
     #[tokio::test]

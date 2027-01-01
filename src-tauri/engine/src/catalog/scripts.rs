@@ -16,9 +16,9 @@ static TABLE: LazyLock<Regex> = LazyLock::new(|| pattern(r#"\{(?:"?[\w-]+"?:"[^"
 static ENTRY: LazyLock<Regex> = LazyLock::new(|| pattern(r#""?([\w-]+)"?:"([^"\\]+)""#));
 static CONTENT_HASH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[0-9a-f]{8,32}$"));
 /// What follows the table of hashes: the lookup in it, and the ending of a script (and not of a style sheet).
-static LOOKUP: LazyLock<Regex> = LazyLock::new(|| pattern(r#"^\[\w+\]\s*\+\s*"(?:\.chunk)?\.js""#));
+static LOOKUP: LazyLock<Regex> = LazyLock::new(|| pattern(r#"^\)?\[\w+\]\s*\+\s*"(?:\.chunk)?\.js""#));
 /// What stands between the table of names and that of hashes.
-static BETWEEN: LazyLock<Regex> = LazyLock::new(|| pattern(r#"^\[\w+\](?:\s*\|\|\s*\w+)?\)?\s*\+\s*"([.~-])"\s*\+\s*$"#));
+static BETWEEN: LazyLock<Regex> = LazyLock::new(|| pattern(r#"^\)?\[\w+\](?:\s*\|\|\s*\w+)?\)?\s*\+\s*"([.~-])"\s*\+\s*\(?$"#));
 
 fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("the pattern is valid")
@@ -157,6 +157,10 @@ mod tests {
         let found = chunks(script, MAIN);
         let urls: Vec<_> = found.iter().map(|chunk| chunk.url.trim_start_matches("https://open.spotifycdn.com/cdn/build/web-player/")).collect();
         assert_eq!(urls, ["5000.00000000.js", "xpui-routes-album.0123abcd.js", "xpui-routes-search.deadbeef.js"]);
+        // With the tables in brackets, as the web player has them today.
+        let script = r#"u.u=e=>""+(({1328:"xpui-pip-mini-player",4406:"xpui-routes-search"})[e]||e)+"."+({1328:"8b388c21",4406:"57c7d794"})[e]+".js",u.miniCssF=e=>""+(({1328:"xpui-pip-mini-player"})[e]||e)+"."+({1328:"3b73b3ec"})[e]+".css""#;
+        let names: Vec<_> = chunks(script, MAIN).into_iter().map(|chunk| chunk.url.rsplit('/').next().unwrap().to_string()).collect();
+        assert_eq!(names, ["xpui-pip-mini-player.8b388c21.js", "xpui-routes-search.57c7d794.js"]);
         assert_eq!(chunks(r#"x={a:"b"}"#, MAIN), []);
         // Names cannot lead anywhere else.
         assert_eq!(chunks(r#"({1:"https://evil.org/x?"}[e]||e)+"."+{1:"0123abcd"}[e]+".js""#, MAIN), []);
