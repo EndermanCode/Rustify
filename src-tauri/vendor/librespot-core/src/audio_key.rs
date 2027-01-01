@@ -40,6 +40,7 @@ component! {
     AudioKeyManager : AudioKeyManagerInner {
         sequence: SeqGenerator<u32> = SeqGenerator::new(0),
         pending: HashMap<u32, oneshot::Sender<Result<AudioKey, Error>>> = HashMap::new(),
+        refused: usize = 0,
     }
 }
 
@@ -53,6 +54,7 @@ impl AudioKeyManager {
 
         match cmd {
             PacketType::AesKey => {
+                self.lock(|inner| inner.refused = 0);
                 let mut key = [0u8; 16];
                 key.copy_from_slice(data.as_ref());
                 sender
@@ -60,6 +62,7 @@ impl AudioKeyManager {
                     .map_err(|_| AudioKeyError::Channel)?
             }
             PacketType::AesKeyError => {
+                self.lock(|inner| inner.refused += 1);
                 error!(
                     "error audio key {:x} {:x}",
                     data.as_ref()[0],
@@ -76,6 +79,12 @@ impl AudioKeyManager {
         }
 
         Ok(())
+    }
+
+    /// Rustify: how many keys in a row Spotify did not give out. One that did not come in time is not
+    /// counted, that is the network's doing.
+    pub fn refused(&self) -> usize {
+        self.lock(|inner| inner.refused)
     }
 
     pub async fn request(&self, track: SpotifyId, file: FileId) -> Result<AudioKey, Error> {

@@ -6,7 +6,7 @@ use crate::{
         authentication::Credentials,
         dealer::{
             manager::{BoxedStream, BoxedStreamResult, Reply, RequestReply},
-            protocol::{Command, FallbackWrapper, Message, Request},
+            protocol::{Command, FallbackWrapper, Message, Request, SkipTo},
         },
         session::UserAttributes,
         spclient::TransferRequest,
@@ -18,9 +18,9 @@ use crate::{
     },
     protocol::{
         connect::{Cluster, ClusterUpdate, DeviceInfo, LogoutCommand, SetVolumeCommand},
-        player::PlayerState,
         context::Context,
         explicit_content_pubsub::UserAttributesUpdate,
+        player::{PlayerState, ProvidedTrack},
         playlist4_external::PlaylistModificationInfo,
         social_connect_v2::SessionUpdate,
         transfer_state::TransferState,
@@ -59,6 +59,10 @@ enum SpircError {
     FailedDealerSetup,
     #[error("unknown endpoint: {0:#?}")]
     UnknownEndpoint(serde_json::Value),
+    #[error("this is not the active device")]
+    NotActive,
+    #[error("the list has no tracks")]
+    EmptyContext,
 }
 
 impl From<SpircError> for Error {
@@ -66,6 +70,8 @@ impl From<SpircError> for Error {
         use SpircError::*;
         match err {
             NoData | NoUri(_) => Error::unavailable(err),
+            NotActive => Error::failed_precondition(err),
+            EmptyContext => Error::not_found(err),
             InvalidUri(_) | FailedDealerSetup => Error::aborted(err),
             UnknownEndpoint(_) => Error::unimplemented(err),
         }
@@ -115,6 +121,45 @@ struct SpircTask {
     spirc_id: usize,
 
     observer: Option<mpsc::UnboundedSender<SpircNews>>,
+
+    /// Rustify: how many tracks in a row could not be loaded, and whether that stopped the playback
+    unavailable: usize,
+    halted: Option<Halt>,
+
+    /// Rustify: the time of the shared state that first showed this device as the active one. Until
+    /// there is one, and for states older than it, another active device is no news.
+    active_from: Option<i64>,
+
+    /// Rustify: the track the player has come to the end of
+    ended_uri: Option<String>,
+}
+
+/// Rustify: after this many refused keys in a row the playback stops, instead of running through the
+/// whole list and asking for a key for each track of it
+const REFUSED_LIMIT: usize = 2;
+/// Rustify: the same for tracks that could not be loaded for another reason. Old lists have several in
+/// a row that are simply gone.
+const UNAVAILABLE_LIMIT: usize = 10;
+
+/// Rustify: what to make of so many refused keys and unavailable tracks in a row
+fn reason_to_halt(refused: usize, unavailable: usize) -> Option<Halt> {
+    // both, as one track may ask for its key twice
+    if refused.min(unavailable) >= REFUSED_LIMIT {
+        Some(Halt::Refused)
+    } else if unavailable >= UNAVAILABLE_LIMIT {
+        Some(Halt::Unavailable)
+    } else {
+        None
+    }
+}
+
+/// Rustify: why the playback stopped by itself
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Halt {
+    /// Spotify does not give out the keys to its music
+    Refused,
+    /// many tracks in a row could not be loaded
+    Unavailable,
 }
 
 static SPIRC_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -134,6 +179,8 @@ pub enum SpircNews {
         /// track, queue, position and options
         player: Box<PlayerState>,
     },
+    /// The playback stopped by itself because tracks could not be loaded; none once one plays again.
+    Halted(Option<Halt>),
 }
 
 #[derive(Debug)]
@@ -151,7 +198,9 @@ enum SpircCommand {
     Shuffle(bool),
     Repeat(bool),
     RepeatTrack(bool),
-    Disconnect { pause: bool },
+    Disconnect {
+        pause: bool,
+    },
     SetPosition(u32),
     SetVolume(u16),
     Activate,
@@ -160,6 +209,8 @@ enum SpircCommand {
 }
 
 const CONTEXT_FETCH_THRESHOLD: usize = 2;
+/// Rustify: how many more pages of a list are searched for the track to start with
+const MORE_PAGES: usize = 20;
 
 // delay to update volume after a certain amount of time, instead on each update request
 const VOLUME_UPDATE_DELAY: Duration = Duration::from_millis(500);
@@ -294,6 +345,10 @@ impl Spirc {
 
             spirc_id,
             observer,
+            unavailable: 0,
+            halted: None,
+            active_from: None,
+            ended_uri: None,
         };
 
         let spirc = Spirc { commands: cmd_tx };
@@ -413,7 +468,7 @@ impl Spirc {
 
     /// Update the volume to the given value.
     ///
-    /// Does nothing if we are not the active device.
+    /// Rustify: also while this is not the active device.
     pub fn set_volume(&self, volume: u16) -> Result<(), Error> {
         Ok(self.commands.send(SpircCommand::SetVolume(volume))?)
     }
@@ -699,7 +754,12 @@ impl SpircTask {
         trace!("Received SpircCommand::{cmd:?}");
         match cmd {
             SpircCommand::Run(command, done) => {
-                let outcome = self.handle_endpoint(*command).await;
+                let starts = matches!(*command, Command::Play(_) | Command::Transfer(_));
+                let outcome = if starts || self.connect_state.is_active() {
+                    self.handle_endpoint(*command).await
+                } else {
+                    Err(SpircError::NotActive.into())
+                };
                 // the change is there before the caller hears that it was made
                 self.connect_state.set_status(&self.play_status);
                 self.tell_own();
@@ -709,11 +769,18 @@ impl SpircTask {
             SpircCommand::Shutdown => {
                 trace!("Received SpircCommand::Shutdown");
                 self.handle_pause();
-                self.handle_disconnect().await?;
+                // Rustify: set first, without a network the goodbye fails and the loop ran on for ever
                 self.shutdown = true;
                 if let Some(rx) = self.commands.as_mut() {
                     rx.close()
                 }
+                return self.handle_disconnect().await;
+            }
+            SpircCommand::SetVolume(volume) => {
+                // Rustify: whether active or not; the others hear of it once it stays where it is
+                self.set_volume(volume);
+                self.tell_own();
+                return Ok(());
             }
             SpircCommand::Transfer(request) if !self.connect_state.is_active() => {
                 let device_id = self.session.device_id();
@@ -751,8 +818,9 @@ impl SpircTask {
             SpircCommand::Repeat(repeat) => self.handle_repeat_context(repeat)?,
             SpircCommand::RepeatTrack(repeat) => self.handle_repeat_track(repeat),
             SpircCommand::SetPosition(position) => self.handle_seek(position),
-            SpircCommand::SetVolume(volume) => self.set_volume(volume),
-            SpircCommand::Load(command) => self.handle_load(command, None, None).await?,
+            SpircCommand::Load(command) => {
+                self.handle_load(command, None, SkipTo::default()).await?
+            }
         };
 
         self.notify().await
@@ -786,6 +854,7 @@ impl SpircTask {
 
         match event {
             PlayerEvent::EndOfTrack { .. } => {
+                self.ended_uri = Some(self.connect_state.current_track(|t| t.uri.clone()));
                 let next_track = self
                     .connect_state
                     .repeat_track()
@@ -817,6 +886,8 @@ impl SpircTask {
             PlayerEvent::Playing { position_ms, .. }
             | PlayerEvent::PositionCorrection { position_ms, .. } => {
                 trace!("==> Playing");
+                self.unavailable = 0;
+                self.tell_halted(None);
                 let new_nominal_start_time = self.now_ms() - position_ms as i64;
                 match self.play_status {
                     SpircPlayStatus::Playing {
@@ -879,9 +950,16 @@ impl SpircTask {
                 return Ok(());
             }
             PlayerEvent::Unavailable { track_id, .. } => {
-                self.handle_unavailable(&track_id)?;
-                if self.connect_state.current_track(|t| &t.uri) == &track_id.to_uri()? {
-                    self.handle_next(None)?
+                let is_current =
+                    self.connect_state.current_track(|t| &t.uri) == &track_id.to_uri()?;
+                self.unavailable += 1;
+                if let Err(why) = self.handle_unavailable(&track_id) {
+                    warn!("nothing to go on with after an unavailable track: {why}");
+                }
+                match self.reason_to_halt() {
+                    Some(reason) if is_current => self.halt(reason),
+                    None if is_current => self.handle_next(None)?,
+                    _ => (),
                 }
             }
             _ => return Ok(()),
@@ -908,6 +986,7 @@ impl SpircTask {
         }
         .ok_or(SpircError::FailedDealerSetup)?;
         self.tell_cluster(&cluster);
+        self.tell_own();
 
         debug!(
             "successfully put connect state for {} with connection-id {connection_id}",
@@ -1004,7 +1083,12 @@ impl SpircTask {
 
         if let Some(cluster) = cluster_update.cluster.take() {
             self.tell_cluster(&cluster);
+            // Rustify: right after this device took over, states still arrive from before that
+            let outdated = self
+                .active_from
+                .is_none_or(|from| cluster.server_timestamp_ms < from);
             let became_inactive = self.connect_state.is_active()
+                && !outdated
                 && cluster.active_device_id != self.session.device_id();
             if became_inactive {
                 info!("device became inactive");
@@ -1083,10 +1167,6 @@ impl SpircTask {
                 return self.notify().await;
             }
             Play(mut play) => {
-                if !self.connect_state.is_active() {
-                    self.handle_activate()
-                }
-
                 let context = match play.context.uri {
                     Some(s) => PlayContext::Uri(s),
                     None if !play.context.pages.is_empty() => PlayContext::Tracks(
@@ -1107,12 +1187,7 @@ impl SpircTask {
                     .map(Into::into)
                     .map(LoadContextOptions::Options);
 
-                let fallback_index = play
-                    .options
-                    .skip_to
-                    .as_ref()
-                    .and_then(|s| s.track_index)
-                    .map(|i| i as usize);
+                let fallback = play.options.skip_to.clone().unwrap_or_default();
 
                 self.handle_load(
                     LoadRequest {
@@ -1125,7 +1200,7 @@ impl SpircTask {
                         },
                     },
                     play.context.pages.pop(),
-                    fallback_index,
+                    fallback,
                 )
                 .await?;
 
@@ -1158,7 +1233,11 @@ impl SpircTask {
                     self.handle_shuffle(shuffle)?;
                 }
             }
-            SkipNext(skip_next) => self.handle_next(skip_next.track.map(|t| t.uri))?,
+            SkipNext(skip_next) => match skip_next.track {
+                // Rustify: goes to the entry named, by its uid if it has one
+                Some(track) if !track.uri.is_empty() => self.handle_skip_to(&track)?,
+                _ => self.handle_next(None)?,
+            },
             SkipPrev(_) => self.handle_prev()?,
             Resume(_) if matches!(self.play_status, SpircPlayStatus::Stopped) => {
                 self.load_track(true, 0)?
@@ -1298,14 +1377,17 @@ impl SpircTask {
         self.play_status = SpircPlayStatus::Stopped {};
         self.connect_state
             .update_position_in_relation(self.now_ms());
-        self.notify().await?;
+        // Rustify: inactive in any case, also when the others cannot be told
+        let notified = self.notify().await;
 
-        self.connect_state.became_inactive(&self.session).await?;
+        let told = self.connect_state.became_inactive(&self.session).await;
+        self.active_from = None;
+        self.tell_own();
 
         self.player
             .emit_session_disconnected_event(self.session.connection_id(), self.session.username());
 
-        Ok(())
+        notified.and(told.map(|_| ()))
     }
 
     fn handle_stop(&mut self) {
@@ -1319,6 +1401,9 @@ impl SpircTask {
     }
 
     fn handle_activate(&mut self) {
+        if !self.connect_state.is_active() {
+            self.active_from = None;
+        }
         self.connect_state.set_active(true);
         self.player
             .emit_session_connected_event(self.session.connection_id(), self.session.username());
@@ -1351,8 +1436,21 @@ impl SpircTask {
         &mut self,
         cmd: LoadRequest,
         page: Option<ContextPage>,
-        fallback_index: Option<usize>,
+        fallback: SkipTo,
     ) -> Result<(), Error> {
+        // Rustify: the list is asked for before anything is changed. If Spotify does not give it, what
+        // is playing plays on, and the caller hears why.
+        let mut resolved = match cmd.context {
+            PlayContext::Uri(ref uri) => {
+                let autoplay = matches!(cmd.context_options, Some(LoadContextOptions::Autoplay));
+                self.resolve_for_load(uri, page.as_ref(), autoplay).await?
+            }
+            PlayContext::Tracks(_) => None,
+        };
+        if !self.connect_state.is_active() {
+            self.handle_activate()
+        }
+
         self.connect_state
             .reset_context(if let PlayContext::Uri(ref uri) = cmd.context {
                 ResetContext::WhenDifferent(uri)
@@ -1364,9 +1462,15 @@ impl SpircTask {
 
         let autoplay = matches!(cmd.context_options, Some(LoadContextOptions::Autoplay));
         match cmd.context {
-            PlayContext::Uri(uri) => {
-                self.load_context_from_uri(uri, page.as_ref(), autoplay)
-                    .await?
+            PlayContext::Uri(_) => {
+                self.connect_state.set_active_context(if autoplay {
+                    ContextType::Autoplay
+                } else {
+                    ContextType::Default
+                });
+                if let Some(context) = resolved.take() {
+                    self.handle_next_context(Ok(context));
+                }
             }
             PlayContext::Tracks(tracks) => self.load_context_from_tracks(tracks)?,
         }
@@ -1385,6 +1489,21 @@ impl SpircTask {
 
         debug!("play track <{:?}>", cmd_options.playing_track);
 
+        // Rustify: a long list comes in several pages, and the track may be on a later one
+        for _ in 0..MORE_PAGES {
+            let Some(uri) = fallback.track_uri.as_deref().filter(|uri| !uri.is_empty()) else {
+                break;
+            };
+            let ctx = self.connect_state.get_context(ContextType::Default)?;
+            let is_there = ctx.tracks.iter().any(|t| t.uri == uri);
+            if is_there || !self.context_resolver.has_next() {
+                break;
+            }
+            let context = self.context_resolver.get_next_context(Vec::new).await;
+            self.handle_next_context(context);
+        }
+        self.connect_state.clear_next_tracks();
+
         let index = match cmd_options.playing_track {
             None => None,
             Some(ref playing_track) => Some(match playing_track {
@@ -1402,10 +1521,10 @@ impl SpircTask {
         .map(|i| {
             i.unwrap_or_else(|why| {
                 warn!(
-                    "Failed to resolve index by {:?}, using fallback index: {:?} (Error: {why})",
-                    cmd_options.playing_track, fallback_index
+                    "Failed to resolve index by {:?}, using fallback: {fallback:?} (Error: {why})",
+                    cmd_options.playing_track
                 );
-                fallback_index.unwrap_or_default()
+                self.connect_state.fallback_index(&fallback)
             })
         });
 
@@ -1441,6 +1560,9 @@ impl SpircTask {
             self.add_autoplay_resolving_when_required();
         }
 
+        // Rustify: the track asked for plays even if the list does not (or no longer) have it
+        self.connect_state.ensure_current(&fallback)?;
+
         if self.connect_state.current_track(MessageField::is_some) {
             self.load_track(cmd_options.start_playing, cmd_options.seek_to)?;
         } else {
@@ -1451,52 +1573,58 @@ impl SpircTask {
         Ok(())
     }
 
-    async fn load_context_from_uri(
+    /// Rustify: asks Spotify for the list `handle_load` is about to play, without changing anything yet.
+    /// None if it is the one already there.
+    async fn resolve_for_load(
         &mut self,
-        context_uri: String,
+        context_uri: &str,
         page: Option<&ContextPage>,
         autoplay: bool,
-    ) -> Result<(), Error> {
-        if !self.connect_state.is_active() {
-            self.handle_activate();
-        }
-
+    ) -> Result<Option<Context>, Error> {
         let update_context = if autoplay {
             ContextType::Autoplay
         } else {
             ContextType::Default
         };
 
-        self.connect_state.set_active_context(update_context);
-
         let fallback = match page {
             // check that the uri is valid or the page has a valid uri that can be used
-            Some(page) => match ConnectState::find_valid_uri(Some(&context_uri), Some(page)) {
+            Some(page) => match ConnectState::find_valid_uri(Some(context_uri), Some(page)) {
                 Some(ctx_uri) => ctx_uri,
-                None => return Err(SpircError::InvalidUri(context_uri).into()),
+                None => return Err(SpircError::InvalidUri(context_uri.to_string()).into()),
             },
             // when there is no page, the uri should be valid
-            None => &context_uri,
+            None => context_uri,
         };
 
-        let current_context_uri = self.connect_state.context_uri();
-
-        if current_context_uri == &context_uri && fallback == context_uri {
-            debug!("context <{current_context_uri}> didn't change, no resolving required")
-        } else {
-            debug!("resolving context for load command");
-            self.context_resolver.clear();
-            self.context_resolver.add(ResolveContext::from_uri(
-                &context_uri,
-                fallback,
-                update_context,
-                ContextAction::Replace,
-            ));
-            let context = self.context_resolver.get_next_context(Vec::new).await;
-            self.handle_next_context(context);
+        let is_there = self.connect_state.get_context(update_context).is_ok();
+        if is_there && self.connect_state.context_uri() == context_uri && fallback == context_uri {
+            debug!("context <{context_uri}> didn't change, no resolving required");
+            return Ok(None);
         }
 
-        Ok(())
+        debug!("resolving context for load command");
+        self.context_resolver.clear();
+        self.context_resolver.add_again(ResolveContext::from_uri(
+            context_uri,
+            fallback,
+            update_context,
+            ContextAction::Replace,
+        ));
+        let context = self.context_resolver.get_next_context(Vec::new).await;
+        match context {
+            Ok(context) if context.pages.iter().any(|page| !page.tracks.is_empty()) => {
+                Ok(Some(context))
+            }
+            Ok(_) => {
+                self.context_resolver.clear();
+                Err(SpircError::EmptyContext.into())
+            }
+            Err(why) => {
+                self.context_resolver.clear();
+                Err(why)
+            }
+        }
     }
 
     fn load_context_from_tracks(&mut self, tracks: impl Into<ContextPage>) -> Result<(), Error> {
@@ -1649,7 +1777,10 @@ impl SpircTask {
     // Mark unavailable tracks so we can skip them later
     fn handle_unavailable(&mut self, track_id: &SpotifyUri) -> Result<(), Error> {
         self.connect_state.mark_unavailable(track_id)?;
-        self.handle_preload_next_track();
+        // Rustify: every try asks Spotify for another key; it is not asked for the whole list
+        if self.reason_to_halt().is_none() {
+            self.handle_preload_next_track();
+        }
 
         Ok(())
     }
@@ -1688,6 +1819,43 @@ impl SpircTask {
         self.context_resolver.add(resolve);
     }
 
+    /// Rustify: goes to an entry of what comes next
+    fn handle_skip_to(&mut self, track: &ProvidedTrack) -> Result<(), Error> {
+        let continue_playing = self.connect_state.is_playing();
+        self.connect_state.skip_to(&track.uri, &track.uid)?;
+        self.add_autoplay_resolving_when_required();
+        self.load_track(continue_playing, 0)
+    }
+
+    /// Rustify: stops after several tracks in a row could not be loaded. The one that was up next stays
+    /// where it is, so that resuming tries it again.
+    fn halt(&mut self, reason: Halt) {
+        warn!(
+            "stopping after {} tracks in a row: {reason:?}",
+            self.unavailable
+        );
+        // it is most likely not about these tracks, they are worth another try later
+        self.connect_state.forgive_unavailable(self.unavailable);
+        self.play_request_id = None;
+        self.player.stop();
+        self.play_status = SpircPlayStatus::Stopped;
+        self.connect_state.update_position(0, self.now_ms());
+        self.tell_halted(Some(reason));
+    }
+
+    fn reason_to_halt(&self) -> Option<Halt> {
+        reason_to_halt(self.session.audio_key().refused(), self.unavailable)
+    }
+
+    fn tell_halted(&mut self, halted: Option<Halt>) {
+        if self.halted != halted {
+            self.halted = halted;
+            if let Some(observer) = &self.observer {
+                let _ = observer.send(SpircNews::Halted(halted));
+            }
+        }
+    }
+
     fn handle_next(&mut self, track_uri: Option<String>) -> Result<(), Error> {
         let continue_playing = self.connect_state.is_playing();
 
@@ -1695,22 +1863,10 @@ impl SpircTask {
         let mut has_next_track =
             matches!(track_uri, Some(ref track_uri) if current_uri == track_uri);
 
+        // Rustify: only ever asked for the current track or for whatever is next. Looking for a track
+        // that is not in the queue never ended; see `handle_skip_to`.
         if !has_next_track {
-            has_next_track = loop {
-                let index = self.connect_state.next_track()?;
-
-                let current_uri = self.connect_state.current_track(|t| &t.uri);
-                // Rustify: with nothing left the track asked for is not in the queue; looking on
-                // would never end
-                if index.is_none() && self.connect_state.current_track(MessageField::is_none) {
-                    break false;
-                }
-                if matches!(track_uri, Some(ref track_uri) if current_uri != track_uri) {
-                    continue;
-                } else {
-                    break index.is_some();
-                }
-            };
+            has_next_track = self.connect_state.next_track()?.is_some();
         };
 
         if has_next_track {
@@ -1727,7 +1883,8 @@ impl SpircTask {
         // Previous behaves differently based on the position
         // Under 3s it goes to the previous song (starts playing)
         // Over 3s it seeks to zero (retains previous play status)
-        if self.position() < 3000 {
+        // Rustify: with nothing before it the track starts over; the playback used to stop
+        if self.position() < 3000 && self.connect_state.has_prev_track() {
             let repeat_context = self.connect_state.repeat_context();
             match self.connect_state.prev_track()? {
                 None if repeat_context => self.connect_state.reset_playback_to_position(None)?,
@@ -1858,6 +2015,14 @@ impl SpircTask {
 
         let current_uri = self.connect_state.current_track(|t| &t.uri);
         let id = SpotifyUri::from_uri(current_uri)?;
+        // Rustify: until the player says which request it is at, whatever it says is about the track
+        // before. Several ends of that one in a row used to skip just as many tracks.
+        self.play_request_id = None;
+        // Rustify: to start a track over the player rewinds it, and ends the process if that fails.
+        // Stopped first, it loads the track anew.
+        if self.ended_uri.take().as_ref() == Some(current_uri) {
+            self.player.stop();
+        }
         self.player.load(id, start_playing, position_ms);
 
         self.connect_state
@@ -1888,6 +2053,9 @@ impl SpircTask {
         // the answer is the shared state as it is now, with the other devices in it
         if let Ok(cluster) = <Cluster as protobuf::Message>::parse_from_bytes(&answer) {
             self.tell_cluster(&cluster);
+            if self.connect_state.is_active() && self.active_from.is_none() {
+                self.active_from = Some(cluster.server_timestamp_ms);
+            }
         }
         Ok(())
     }
@@ -1915,5 +2083,411 @@ impl SpircTask {
 impl Drop for SpircTask {
     fn drop(&mut self) {
         debug!("drop Spirc[{}]", self.spirc_id);
+    }
+}
+
+/// Rustify: everything here runs without a network.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::SessionConfig;
+    use crate::playback::{
+        audio_backend::{Sink, SinkResult},
+        config::PlayerConfig,
+        convert::Converter,
+        decoder::AudioPacket,
+        mixer::{MixerConfig, NoOpVolume, softmixer::SoftMixer},
+    };
+    use crate::protocol::{context_page::ContextPage, context_track::ContextTrack};
+
+    const LIST: &str = "spotify:playlist:0000000000000000000000";
+
+    struct Silence;
+    impl Sink for Silence {
+        fn write(&mut self, _: AudioPacket, _: &mut Converter) -> SinkResult<()> {
+            Ok(())
+        }
+    }
+
+    fn uri(n: usize) -> String {
+        format!("spotify:track:{n:022}")
+    }
+
+    fn task() -> (SpircTask, mpsc::UnboundedReceiver<SpircNews>) {
+        let session = Session::new(SessionConfig::default(), None);
+        let player = Player::new(
+            PlayerConfig::default(),
+            session.clone(),
+            Box::new(NoOpVolume),
+            || Box::new(Silence),
+        );
+        // dropping the player would wait for the tracks it tries to load
+        std::mem::forget(player.clone());
+        let (observer, news) = mpsc::unbounded_channel();
+        let dealer = session.dealer();
+        let task = SpircTask {
+            player,
+            mixer: Arc::new(SoftMixer::open(MixerConfig::default()).unwrap()),
+            connect_state: ConnectState::new(ConnectConfig::default(), &session),
+            connect_established: true,
+            play_request_id: None,
+            play_status: SpircPlayStatus::Stopped,
+            connection_id_update: dealer.listen_for("hm://a", |_| Ok(String::new())).unwrap(),
+            connect_state_update: dealer.listen_for("hm://b", Message::from_raw).unwrap(),
+            connect_state_volume_update: dealer.listen_for("hm://c", Message::from_raw).unwrap(),
+            connect_state_logout_request: dealer.listen_for("hm://d", Message::from_raw).unwrap(),
+            playlist_update: dealer.listen_for("hm://e", Message::from_raw).unwrap(),
+            session_update: dealer.listen_for("hm://f", Message::try_from_json).unwrap(),
+            connect_state_command: dealer.handle_for("hm://g").unwrap(),
+            user_attributes_update: dealer.listen_for("hm://h", Message::from_raw).unwrap(),
+            user_attributes_mutation: dealer.listen_for("hm://i", Message::from_raw).unwrap(),
+            commands: None,
+            player_events: None,
+            context_resolver: ContextResolver::new(session.clone()),
+            shutdown: false,
+            session,
+            transfer_state: None,
+            update_volume: false,
+            update_state: false,
+            spirc_id: 0,
+            observer: Some(observer),
+            unavailable: 0,
+            halted: None,
+            active_from: None,
+            ended_uri: None,
+        };
+        (task, news)
+    }
+
+    /// a task that has a list of this many tracks, as if Spotify had named them
+    fn with_list(len: usize) -> (SpircTask, mpsc::UnboundedReceiver<SpircNews>) {
+        let (mut task, news) = task();
+        let tracks = (0..len)
+            .map(|n| ContextTrack {
+                uri: Some(uri(n)),
+                uid: Some(format!("u{n}")),
+                ..Default::default()
+            })
+            .collect();
+        let list = Context {
+            uri: Some(LIST.into()),
+            pages: vec![ContextPage {
+                tracks,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        task.connect_state
+            .update_context(list, ContextType::Default)
+            .unwrap();
+        (task, news)
+    }
+
+    fn command(json: serde_json::Value) -> Command {
+        let mut json = json;
+        json["logging_params"] = serde_json::json!({});
+        serde_json::from_value(json).unwrap()
+    }
+
+    async fn run(task: &mut SpircTask, json: serde_json::Value) -> Result<(), Error> {
+        task.handle_endpoint(command(json)).await
+    }
+
+    async fn play(task: &mut SpircTask, options: serde_json::Value) -> Result<(), Error> {
+        run(
+            task,
+            serde_json::json!({
+                "endpoint": "play", "context": { "uri": LIST }, "play_origin": {}, "options": options
+            }),
+        )
+        .await
+    }
+
+    fn current(task: &SpircTask) -> String {
+        task.connect_state.current_track(|t| t.uri.clone())
+    }
+
+    fn next(task: &SpircTask, count: usize) -> Vec<String> {
+        let tracks = &task.connect_state.player().next_tracks;
+        tracks.iter().take(count).map(|t| t.uri.clone()).collect()
+    }
+
+    fn unavailable(task: &mut SpircTask) {
+        let track_id = SpotifyUri::from_uri(&current(task)).unwrap();
+        task.play_request_id = Some(7);
+        let event = PlayerEvent::Unavailable {
+            play_request_id: 7,
+            track_id,
+        };
+        task.handle_player_event(event).unwrap();
+    }
+
+    #[tokio::test]
+    async fn starts_a_list_at_the_entry_named_by_its_uid() {
+        let (mut task, _news) = with_list(5);
+        let skip = serde_json::json!({ "skip_to": { "track_uid": "u3", "track_uri": uri(1) } });
+        play(&mut task, skip).await.unwrap();
+        assert!(task.connect_state.is_active());
+        assert_eq!(current(&task), uri(3));
+        assert_eq!(next(&task, 1), [uri(4)]);
+        assert!(matches!(
+            task.play_status,
+            SpircPlayStatus::LoadingPlay { .. }
+        ));
+    }
+
+    #[tokio::test]
+    async fn starts_at_the_track_when_its_uid_is_not_known() {
+        let (mut task, _news) = with_list(5);
+        let skip = serde_json::json!({ "skip_to": { "track_uid": "other", "track_uri": uri(2), "track_index": 4 } });
+        play(&mut task, skip).await.unwrap();
+        assert_eq!(current(&task), uri(2));
+    }
+
+    #[tokio::test]
+    async fn plays_a_track_the_list_does_not_have_and_the_list_after_it() {
+        let (mut task, _news) = with_list(3);
+        play(
+            &mut task,
+            serde_json::json!({ "skip_to": { "track_uri": uri(77) } }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(current(&task), uri(77));
+        assert_eq!(next(&task, 3), [uri(0), uri(1), uri(2)]);
+    }
+
+    #[tokio::test]
+    async fn keeps_playing_when_another_list_cannot_be_had() {
+        let (mut task, _news) = with_list(3);
+        play(&mut task, serde_json::json!({})).await.unwrap();
+        // nothing to ask without a network; the uri is one that is refused before asking
+        let other = serde_json::json!({
+            "endpoint": "play", "context": { "uri": "" }, "play_origin": {}, "options": {}
+        });
+        assert!(run(&mut task, other).await.is_err());
+        assert_eq!(task.connect_state.context_uri(), LIST);
+        assert_eq!(current(&task), uri(0));
+        assert_eq!(next(&task, 1), [uri(1)]);
+    }
+
+    #[tokio::test]
+    async fn skips_to_an_entry_and_keeps_what_the_user_queued() {
+        let (mut task, _news) = with_list(6);
+        play(&mut task, serde_json::json!({})).await.unwrap();
+        let add = serde_json::json!({ "endpoint": "add_to_queue", "track": { "uri": uri(50) } });
+        run(&mut task, add).await.unwrap();
+        assert_eq!(next(&task, 2), [uri(50), uri(1)]);
+        let skip =
+            serde_json::json!({ "endpoint": "skip_next", "track": { "uri": uri(3), "uid": "u3" } });
+        run(&mut task, skip).await.unwrap();
+        assert_eq!(current(&task), uri(3));
+        assert_eq!(next(&task, 2), [uri(50), uri(4)]);
+        // and back again through what was passed over
+        run(&mut task, serde_json::json!({ "endpoint": "skip_prev" }))
+            .await
+            .unwrap();
+        assert_eq!(current(&task), uri(2));
+    }
+
+    #[tokio::test]
+    async fn refuses_to_skip_to_an_unknown_track_even_when_the_list_repeats() {
+        let (mut task, _news) = with_list(4);
+        play(
+            &mut task,
+            serde_json::json!({ "player_options_override": { "repeating_context": true } }),
+        )
+        .await
+        .unwrap();
+        let skip = serde_json::json!({ "endpoint": "skip_next", "track": { "uri": uri(99) } });
+        assert!(run(&mut task, skip).await.is_err());
+        assert_eq!(current(&task), uri(0));
+        assert_eq!(next(&task, 1), [uri(1)]);
+    }
+
+    #[tokio::test]
+    async fn starts_the_first_track_over_instead_of_stopping() {
+        let (mut task, _news) = with_list(3);
+        play(&mut task, serde_json::json!({})).await.unwrap();
+        run(&mut task, serde_json::json!({ "endpoint": "skip_prev" }))
+            .await
+            .unwrap();
+        assert_eq!(current(&task), uri(0));
+        assert!(matches!(
+            task.play_status,
+            SpircPlayStatus::LoadingPlay { .. }
+        ));
+    }
+
+    #[tokio::test]
+    async fn steps_over_tracks_that_are_gone_but_not_through_the_whole_list() {
+        let (mut task, mut news) = with_list(60);
+        play(&mut task, serde_json::json!({})).await.unwrap();
+        unavailable(&mut task);
+        unavailable(&mut task);
+        assert_eq!(current(&task), uri(2));
+        assert!(matches!(
+            task.play_status,
+            SpircPlayStatus::LoadingPlay { .. }
+        ));
+        for _ in 2..UNAVAILABLE_LIMIT {
+            unavailable(&mut task);
+        }
+        assert_eq!(current(&task), uri(UNAVAILABLE_LIMIT - 1));
+        assert!(matches!(task.play_status, SpircPlayStatus::Stopped));
+        let mut halts = Vec::new();
+        while let Ok(heard) = news.try_recv() {
+            if let SpircNews::Halted(halt) = heard {
+                halts.push(halt)
+            }
+        }
+        assert_eq!(halts, [Some(Halt::Unavailable)]);
+        // trying again starts with the track it stopped at, and hears when that works
+        run(&mut task, serde_json::json!({ "endpoint": "resume" }))
+            .await
+            .unwrap();
+        task.play_request_id = Some(8);
+        let playing = PlayerEvent::Playing {
+            play_request_id: 8,
+            track_id: SpotifyUri::from_uri(&current(&task)).unwrap(),
+            position_ms: 0,
+        };
+        task.handle_player_event(playing).unwrap();
+        assert!(matches!(news.try_recv(), Ok(SpircNews::Halted(None))));
+    }
+
+    #[test]
+    fn stops_sooner_when_keys_are_refused() {
+        assert_eq!(reason_to_halt(1, 1), None);
+        assert_eq!(reason_to_halt(2, 1), None);
+        assert_eq!(reason_to_halt(2, 2), Some(Halt::Refused));
+        assert_eq!(reason_to_halt(0, 2), None);
+        assert_eq!(
+            reason_to_halt(0, UNAVAILABLE_LIMIT),
+            Some(Halt::Unavailable)
+        );
+    }
+
+    #[tokio::test]
+    async fn several_ends_of_one_track_move_on_once() {
+        let (mut task, _news) = with_list(5);
+        play(&mut task, serde_json::json!({})).await.unwrap();
+        task.play_request_id = Some(3);
+        for _ in 0..3 {
+            let end = PlayerEvent::EndOfTrack {
+                play_request_id: 3,
+                track_id: SpotifyUri::from_uri(&uri(0)).unwrap(),
+            };
+            task.handle_player_event(end).unwrap();
+        }
+        assert_eq!(current(&task), uri(1));
+    }
+
+    #[tokio::test]
+    async fn repeats_the_list_while_a_queued_track_plays() {
+        let (mut task, _news) = with_list(4);
+        play(
+            &mut task,
+            serde_json::json!({ "skip_to": { "track_uid": "u1" } }),
+        )
+        .await
+        .unwrap();
+        let add = serde_json::json!({ "endpoint": "add_to_queue", "track": { "uri": uri(50) } });
+        run(&mut task, add).await.unwrap();
+        run(&mut task, serde_json::json!({ "endpoint": "skip_next" }))
+            .await
+            .unwrap();
+        assert_eq!(current(&task), uri(50));
+        run(
+            &mut task,
+            serde_json::json!({ "endpoint": "set_options", "repeating_context": true }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(current(&task), uri(50));
+        let after = next(&task, 4);
+        assert_eq!(after, [uri(2), uri(3), "spotify:delimiter".into(), uri(0)]);
+        for on in [true, false] {
+            let shuffle = serde_json::json!({ "endpoint": "set_shuffling_context", "value": on });
+            run(&mut task, shuffle).await.unwrap();
+            assert_eq!(current(&task), uri(50));
+        }
+    }
+
+    #[tokio::test]
+    async fn plays_a_rearranged_queue_in_its_new_order() {
+        let (mut task, _news) = with_list(6);
+        play(&mut task, serde_json::json!({})).await.unwrap();
+        let entry = |n: usize, provider: &str| serde_json::json!({ "uri": uri(n), "uid": format!("u{n}"), "provider": provider });
+        let order = serde_json::json!({
+            "endpoint": "set_queue",
+            "next_tracks": [entry(4, "queue"), entry(1, "context"), entry(2, "context"), entry(3, "context"), entry(5, "context")],
+            "prev_tracks": [], "queue_revision": ""
+        });
+        run(&mut task, order).await.unwrap();
+        let mut heard = Vec::new();
+        for _ in 0..5 {
+            run(&mut task, serde_json::json!({ "endpoint": "skip_next" }))
+                .await
+                .unwrap();
+            heard.push(current(&task));
+        }
+        assert_eq!(heard, [uri(4), uri(1), uri(2), uri(3), uri(5)]);
+    }
+
+    #[tokio::test]
+    async fn stays_active_when_an_older_state_still_names_another_device() {
+        let (mut task, _news) = with_list(3);
+        play(&mut task, serde_json::json!({})).await.unwrap();
+        let state = |at| {
+            let cluster = Cluster {
+                active_device_id: "phone".into(),
+                server_timestamp_ms: at,
+                ..Default::default()
+            };
+            ClusterUpdate {
+                cluster: MessageField::some(cluster),
+                ..Default::default()
+            }
+        };
+        task.handle_cluster_update(state(100)).await.unwrap();
+        assert!(task.connect_state.is_active());
+        task.active_from = Some(200);
+        task.handle_cluster_update(state(199)).await.unwrap();
+        assert!(task.connect_state.is_active());
+    }
+
+    #[tokio::test]
+    async fn refuses_commands_for_another_device_and_still_sets_the_volume() {
+        let (mut task, mut news) = with_list(3);
+        let (done, outcome) = oneshot::channel();
+        let pause = command(serde_json::json!({ "endpoint": "pause" }));
+        task.handle_command(SpircCommand::Run(Box::new(pause), done))
+            .await
+            .unwrap();
+        assert!(outcome.await.unwrap().is_err());
+        task.handle_command(SpircCommand::SetVolume(12345))
+            .await
+            .unwrap();
+        let mut volume = None;
+        while let Ok(SpircNews::Own { device, .. }) = news.try_recv() {
+            volume = Some(device.volume)
+        }
+        assert_eq!(volume, Some(12345));
+    }
+
+    #[tokio::test]
+    async fn asks_again_for_a_list_that_failed_when_the_user_wants_it() {
+        let session = Session::new(SessionConfig::default(), None);
+        let mut resolver = ContextResolver::new(session);
+        let list =
+            || ResolveContext::from_uri(LIST, LIST, ContextType::Default, ContextAction::Replace);
+        resolver.add(list());
+        resolver.mark_next_unavailable();
+        resolver.clear();
+        resolver.add(list());
+        assert!(!resolver.has_next());
+        resolver.add_again(list());
+        assert!(resolver.has_next());
     }
 }

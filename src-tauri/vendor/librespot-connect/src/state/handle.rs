@@ -4,12 +4,18 @@ use crate::{
         ConnectState,
         context::{ContextType, ResetContext},
         metadata::Metadata,
+        provider::IsProvider,
     },
 };
+use librespot_protocol::player::ProvidedTrack;
 use protobuf::MessageField;
 
 impl ConnectState {
     pub fn handle_shuffle(&mut self, shuffle: bool) -> Result<(), Error> {
+        // Rustify: checked first, a refused change must not show as made
+        if shuffle {
+            self.validate_shuffle_allowed()?;
+        }
         self.set_shuffle(shuffle);
 
         if shuffle {
@@ -24,13 +30,7 @@ impl ConnectState {
 
         match self.current_track(|t| t.get_context_index()) {
             Some(current_index) => self.reset_playback_to_position(Some(current_index)),
-            None => {
-                let ctx = self.get_context(ContextType::Default)?;
-                let current_index = ConnectState::find_index_in_context(ctx, |c| {
-                    self.current_track(|t| c.uri == t.uri)
-                })?;
-                self.reset_playback_to_position(Some(current_index))
-            }
+            None => self.go_on_from_current(),
         }
     }
 
@@ -49,9 +49,30 @@ impl ConnectState {
             }
         }
 
+        // Rustify: similar tracks are playing, and the list they came after is not repeated
+        if self.active_context != ContextType::Default {
+            return Ok(());
+        }
+        self.go_on_from_current()
+    }
+
+    /// Rustify: sets up what comes before and after the current track. It was looked for in the list by
+    /// its uri alone, which found the wrong one of two entries of the same track, and failed for a
+    /// track from the queue; that one is where the last track of the list was.
+    fn go_on_from_current(&mut self) -> Result<(), Error> {
         let ctx = self.get_context(ContextType::Default)?;
-        let current_track =
-            ConnectState::find_index_in_context(ctx, |t| self.current_track(|t| &t.uri) == &t.uri)?;
-        self.reset_playback_to_position(Some(current_track))
+        let index = |same: &dyn Fn(&ProvidedTrack, &ProvidedTrack) -> bool| {
+            ConnectState::find_index_in_context(ctx, |c| self.current_track(|t| same(c, t))).ok()
+        };
+        let index = index(&|c, t| c.uid == t.uid)
+            .or_else(|| index(&|c, t| c.uri == t.uri))
+            .or_else(|| self.find_first_prev_track_index(ctx));
+
+        if index.is_none() && !self.current_track(|t| t.is_queue()) {
+            // the list does not know this track; it must not be swapped for the first one
+            self.clear_next_tracks();
+            return self.fill_up_next_tracks();
+        }
+        self.reset_playback_to_position(index)
     }
 }

@@ -7,5 +7,7 @@ source.
 - `Session::check_catalogue` ended the whole process (`exit(1)`) when the account is not a Premium one. It now ends the
   session and notes why; `Session::lacks_premium` tells. Premium is required as before: the session is invalid from then
   on and the engine forgets the login.
+- `AudioKeyManager::refused` counts the keys in a row Spotify did not give out, which is how a block of the whole
+  session shows.
 - `build.rs` names the commit the published crate was made from instead of asking git, which would name Rustify's.
 - `tests/connect.rs`, which needs Spotify, is left out.
