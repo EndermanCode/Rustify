@@ -12,6 +12,8 @@ name = "rustify_lib"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Login, sound and Spotify Connect without a browser.
+rustify-engine = { path = "engine" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
@@ -27,3 +29,21 @@ ureq = { version = "2", features = ["json", "native-certs"] }
 winreg = "0.56"
 # The buttons under the window's preview in the taskbar.
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[workspace]
+members = ["engine"]
+exclude = ["vendor"]
+
+# Decoding sound is too slow without optimisation, which would be heard in development builds.
+[profile.dev.package.symphonia-core]
+opt-level = 3
+[profile.dev.package.symphonia-codec-vorbis]
+opt-level = 3
+[profile.dev.package.symphonia-format-ogg]
+opt-level = 3
+[profile.dev.package.symphonia-bundle-mp3]
+opt-level = 3
+[profile.dev.package.librespot-audio]
+opt-level = 3
+[profile.dev.package.librespot-playback]
+opt-level = 3

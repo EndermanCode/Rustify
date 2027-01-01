@@ -4,9 +4,12 @@
 /// What the app is started with at login, so that it comes up in the tray instead of on screen.
 pub const HIDDEN_FLAG: &str = "--hidden";
 
+/// Set when the app starts itself anew: that keeps the arguments, but the user is looking at the window.
+pub const SHOWN_ENV: &str = "RUSTIFY_SHOWN";
+
 /// Whether this run was started by Windows at login rather than by the user.
 pub fn started_hidden() -> bool {
-    std::env::args().any(|arg| arg == HIDDEN_FLAG)
+    std::env::args().any(|arg| arg == HIDDEN_FLAG) && std::env::var_os(SHOWN_ENV).is_none()
 }
 
 #[cfg(windows)]

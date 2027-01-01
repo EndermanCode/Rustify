@@ -271,7 +271,13 @@ fn carry_out(app: &AppHandle, out: Vec<Out>) {
         let _ = match what {
             Out::Status(news) => app.emit("ui:status", news),
             Out::State(news) => app.emit("ui:state", news),
-            Out::ToEngine(call) => app.emit("engine:call", call),
+            Out::ToEngine(call) => match crate::native::of(app) {
+                Some(engine) => {
+                    run_native(app.clone(), engine, call);
+                    Ok(())
+                }
+                None => app.emit("engine:call", call),
+            },
             Out::Tooltip(text) => match app.tray_by_id("main") {
                 Some(tray) => tray.set_tooltip(Some(text)),
                 None => Ok(()),
@@ -282,6 +288,17 @@ fn carry_out(app: &AppHandle, out: Vec<Out>) {
             }
         };
     }
+}
+
+/// Has Rustify's own engine carry out a call, and brings its answer back the way the web player's comes.
+fn run_native(app: AppHandle, engine: std::sync::Arc<rustify_engine::Engine>, call: Call) {
+    tauri::async_runtime::spawn(async move {
+        let reply = match engine.call(&call.method, &call.args).await {
+            Ok(result) => serde_json::json!({ "id": call.id, "ok": true, "result": result }),
+            Err(error) => serde_json::json!({ "id": call.id, "ok": false, "error": error }),
+        };
+        heard_reply(&app, &reply.to_string());
+    });
 }
 
 pub fn heard_status(app: &AppHandle, json: &str) {

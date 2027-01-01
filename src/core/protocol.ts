@@ -83,6 +83,10 @@ export interface EngineStatus {
    * it everything it was asked and had not answered yet is lost.
    */
   boot?: string
+  /** The engine is Rustify's own, in Rust, and not Spotify's web player in a hidden window. */
+  native?: boolean
+  /** Why there is no connection or the login failed, in words for the user. Only Rustify's own engine says so. */
+  problem?: string
 }
 
 export type EntityKind = 'track' | 'artist' | 'album' | 'playlist' | 'collection'

@@ -1,0 +1,28 @@
+[package]
+name = "rustify-engine"
+version = "0.1.0"
+description = "Rustify's own Spotify engine: login, sound, Spotify Connect, lists and lyrics, without a browser"
+edition = "2021"
+publish = false
+
+[dependencies]
+librespot-core = "0.8"
+librespot-connect = { path = "../vendor/librespot-connect" }
+librespot-metadata = "0.8"
+librespot-oauth = "0.8"
+librespot-playback = "0.8"
+librespot-protocol = "0.8"
+protobuf = "3.7"
+base64 = "0.22"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+http = "1"
+http-body-util = "0.1"
+log = "0.4"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
