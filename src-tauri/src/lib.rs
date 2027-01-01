@@ -64,7 +64,8 @@ fn text(err: tauri::Error) -> String {
 /// Shows the engine window for logging in, or hides it again. Rustify's own engine has no window: the
 /// login happens in the user's browser.
 #[tauri::command]
-async fn engine_visible(app: AppHandle, shell: State<'_, Shell>, visible: bool) -> Result<(), String> {
+async fn engine_visible(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, visible: bool) -> Result<(), String> {
+    own_window(&window)?;
     if let Some(engine) = native::of(&app) {
         return if visible { engine.login().await } else { Ok(()) };
     }
@@ -85,7 +86,8 @@ async fn engine_visible(app: AppHandle, shell: State<'_, Shell>, visible: bool) 
 /// brand-new session, which is what lifts a licence block. The profile is shared, so the UI's own
 /// browser storage is wiped as well; that is why what the app keeps is in files of its own (`store`).
 #[tauri::command]
-async fn reset_session(app: AppHandle) -> Result<(), String> {
+async fn reset_session(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    own_window(&window)?;
     if let Some(engine) = native::of(&app) {
         return engine.logout().await;
     }
@@ -95,13 +97,16 @@ async fn reset_session(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn set_close_to_tray(shell: State<'_, Shell>, enabled: bool) {
+fn set_close_to_tray(window: WebviewWindow, shell: State<'_, Shell>, enabled: bool) -> Result<(), String> {
+    own_window(&window)?;
     shell.close_to_tray.store(enabled, Ordering::Relaxed);
+    Ok(())
 }
 
 /// Shrinks the main window to a small always-on-top player, or restores it.
 #[tauri::command]
 async fn mini_player(window: WebviewWindow, shell: State<'_, Shell>, on: bool) -> Result<(), String> {
+    own_window(&window)?;
     if on {
         let maximized = window.is_maximized().map_err(text)?;
         if maximized {
@@ -134,7 +139,7 @@ async fn mini_player(window: WebviewWindow, shell: State<'_, Shell>, on: bool) -
     Ok(())
 }
 
-/// Only the app's own window may ask for updates or for what the app keeps, not the page running in the engine window.
+/// Only the app's own window may give the shell commands, not the page running in the engine window.
 fn own_window(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "main" { Ok(()) } else { Err("not allowed".into()) }
 }
