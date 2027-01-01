@@ -37,6 +37,10 @@ fn removed(item: &PlaylistItem) -> std::result::Result<Item, Fail> {
     Ok(Item { uri: Some(item.uri.clone()), attributes: attributes.into(), ..Default::default() })
 }
 
+fn removal(rem: Rem) -> Op {
+    Op { kind: Some(Kind::REM.into()), rem: Some(rem).into(), ..Default::default() }
+}
+
 impl Catalog {
     pub async fn playlist_add(&self, playlist_uri: &str, track_uris: &[String]) -> Result<()> {
         let id = ids::of_playlist(playlist_uri).ok_or(NO_PLAYLIST)?;
@@ -47,7 +51,7 @@ impl Catalog {
         let add = Add { items: track_uris.iter().map(|uri| added(uri)).collect(), add_last: Some(true), ..Default::default() };
         let op = Op { kind: Some(Kind::ADD.into()), add: Some(add).into(), ..Default::default() };
         let mut ways = self.ask.ways("playlist add");
-        let mut done = ways.took("service", self.change_playlist(id, op).await);
+        let mut done = ways.took("service", self.change_playlist(id, vec![op], None).await);
         // The web player has called the variable by either name.
         for (way, variable) in [("graphql", "playlistItemUris"), ("graphql-v1", "uris")] {
             // If nobody knows whether it worked, trying again could add everything twice.
@@ -76,7 +80,7 @@ impl Catalog {
         let removed: std::result::Result<Vec<_>, Fail> = exact.iter().map(removed).collect();
         let by_service = async {
             let rem = Rem { items: removed?, items_as_key: Some(true), ..Default::default() };
-            self.change_playlist(id, Op { kind: Some(Kind::REM.into()), rem: Some(rem).into(), ..Default::default() }).await
+            self.change_playlist(id, vec![removal(rem)], None).await
         };
         let uids: Option<Vec<_>> = exact.iter().map(|item| item.uid.clone()).collect();
         let by_gql = async {
@@ -88,7 +92,7 @@ impl Catalog {
         // uid alone, which is the surer one where only some of the entries of a track are to go.
         let done = if others_stay {
             match ways.took("graphql", by_gql.await) {
-                None => ways.took("service", by_service.await),
+                None => ways.took("service", self.remove_by_place(id, &exact).await),
                 done => done,
             }
         } else {
@@ -123,12 +127,28 @@ impl Catalog {
         (exact, others_stay)
     }
 
-    /// One change to a playlist through the playlist service.
-    async fn change_playlist(&self, id: &str, op: Op) -> Tried {
+    /// Takes out entries by where they are in the playlist, counted in the version just read. It is not
+    /// known for certain that the service tells two entries of one track apart by their ids; by their
+    /// places it cannot take the wrong one.
+    async fn remove_by_place(&self, id: &str, items: &[PlaylistItem]) -> Tried {
+        let (content, entries) = self.playlist_part(id, None).await?;
+        let revision = content.revision.filter(|revision| !revision.is_empty()).ok_or(Fail::Unreadable("no revision"))?;
+        let place = |item: &PlaylistItem| entries.iter().position(|entry| entry.uri == item.uri && item.uid.is_some() && entry.uid == item.uid);
+        let mut places = items.iter().map(place).collect::<Option<Vec<_>>>().ok_or(Fail::Impossible("entry not found"))?;
+        // From the end on, so that no removal moves what is still to go.
+        places.sort_unstable_by(|a, b| b.cmp(a));
+        places.dedup();
+        let rem = |place: usize| i32::try_from(place).map(|place| removal(Rem { from_index: Some(place), length: Some(1), ..Default::default() }));
+        let ops = places.into_iter().map(rem).collect::<std::result::Result<_, _>>().map_err(|_| Fail::Impossible("playlist too long"))?;
+        self.change_playlist(id, ops, Some(revision)).await
+    }
+
+    /// Changes to a playlist through the playlist service, made to the version `base` if that matters.
+    async fn change_playlist(&self, id: &str, ops: Vec<Op>, base: Option<Vec<u8>>) -> Tried {
         let source = SourceInfo { client: Some(Client::WEBPLAYER.into()), ..Default::default() };
         let info = ChangeInfo { source: Some(source).into(), ..Default::default() };
-        let delta = Delta { ops: vec![op], info: Some(info).into(), ..Default::default() };
-        let changes = ListChanges { deltas: vec![delta], want_resulting_revisions: Some(false), want_sync_result: Some(false), ..Default::default() };
+        let delta = Delta { base_version: base.clone(), ops, info: Some(info).into(), ..Default::default() };
+        let changes = ListChanges { base_revision: base, deltas: vec![delta], want_resulting_revisions: Some(false), want_sync_result: Some(false), ..Default::default() };
         let target = Target::Spclient(format!("/playlist/v2/playlist/{id}/changes"));
         self.ask.get(Ask::protobuf(Method::POST, target, written(&changes)?), Again::IfRefused).await.map(drop)
     }
@@ -233,7 +253,20 @@ mod tests {
         assert_eq!((sent(&web).len(), variables(&web)), (0, vec![json!({ "playlistUri": PLAYLIST, "uids": ["0303030303030303"] })]));
         let web = playlist(200);
         catalog(&web).playlist_remove(PLAYLIST, &one).await.unwrap();
-        assert_eq!(ids_of(&sent(&web)[0]), ["0303030303030303"]);
+        // The service is told the place of the entry in the version it was read from, and nothing that
+        // could mean the other entry of the track as well.
+        let rem = sent(&web)[0].rem.clone().unwrap();
+        assert_eq!((rem.from_index, rem.length, rem.items.len(), rem.items_as_key), (Some(2), Some(1), 0, None));
+        let asked = web.asked.lock().unwrap();
+        let changes = asked.iter().find(|ask| url(ask).ends_with("/changes")).unwrap();
+        assert_eq!(read::<ListChanges>(&changes.body).unwrap().base_revision(), b"revision");
+    }
+
+    #[tokio::test]
+    async fn an_entry_that_is_gone_takes_no_other_with_it() {
+        let web = playlist(200);
+        assert_eq!(catalog(&web).playlist_remove(PLAYLIST, &[entry(2, Some("0909090909090909"))]).await, Err(REFUSED.into()));
+        assert!(sent(&web).is_empty());
     }
 
     #[tokio::test]

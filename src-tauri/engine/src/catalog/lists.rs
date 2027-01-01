@@ -267,7 +267,7 @@ pub mod fake {
     pub fn content(name: &str, owner: &str, total: usize, pos: usize, items: Vec<playlist4::Item>) -> playlist4::SelectedListContent {
         let attributes = playlist4::ListAttributes { name: Some(name.into()), ..Default::default() };
         let contents = playlist4::ListItems { pos: Some(pos as i32), truncated: Some(false), items, ..Default::default() };
-        playlist4::SelectedListContent { length: Some(total as i32), attributes: Some(attributes).into(), contents: Some(contents).into(), owner_username: Some(owner.into()), ..Default::default() }
+        playlist4::SelectedListContent { revision: Some(b"revision".to_vec()), length: Some(total as i32), attributes: Some(attributes).into(), contents: Some(contents).into(), owner_username: Some(owner.into()), ..Default::default() }
     }
 
     pub fn bytes(message: &impl Message) -> Vec<u8> {
