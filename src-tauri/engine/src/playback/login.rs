@@ -155,7 +155,7 @@ async fn serve(mut stream: TcpStream, state: &str, found: mpsc::Sender<Result<St
     let request = String::from_utf8_lossy(&request);
     let answer = read(&request, state);
     let (status, text) = match &answer {
-        Some(Ok(_)) => ("200 OK", "Angemeldet. Du kannst dieses Fenster schließen und zu Rustify zurückkehren."),
+        Some(Ok(_)) => ("200 OK", "Fast geschafft. Du kannst dieses Fenster schließen, in Rustify geht es weiter."),
         Some(Err(_)) => ("200 OK", "Die Anmeldung wurde abgebrochen. Du kannst sie in Rustify noch einmal beginnen."),
         None => ("404 Not Found", "Hier ist nichts."),
     };
@@ -250,7 +250,7 @@ mod tests {
         // Not the answer to this login: somebody else made it up.
         assert!(seen.visit("/login?code=evil&state=wrong").await.starts_with("HTTP/1.1 404"));
         let state = seen.param("state");
-        assert!(seen.visit(&format!("/login?code=good&state={state}")).await.contains("Angemeldet"));
+        assert!(seen.visit(&format!("/login?code=good&state={state}")).await.contains("Fast geschafft"));
         assert_eq!(token.await.unwrap(), Ok("secret".into()));
         let sent = seen.exchanged.lock().unwrap().concat();
         assert!(sent.contains("code=good") && sent.contains("code_verifier=") && !sent.contains("evil"));
