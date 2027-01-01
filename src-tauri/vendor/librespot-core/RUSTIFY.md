@@ -9,5 +9,6 @@ source.
   on and the engine forgets the login.
 - `AudioKeyManager::refused` counts the keys in a row Spotify did not give out, which is how a block of the whole
   session shows.
+- `AuthenticationError` is public, to tell a login that was refused from trouble on the way.
 - `build.rs` names the commit the published crate was made from instead of asking git, which would name Rustify's.
 - `tests/connect.rs`, which needs Spotify, is left out.

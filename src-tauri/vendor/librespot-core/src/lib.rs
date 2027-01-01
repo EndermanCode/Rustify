@@ -14,6 +14,8 @@ pub mod cdn_url;
 pub mod channel;
 pub mod config;
 mod connection;
+/// Rustify: tells a login that was refused from trouble on the way
+pub use connection::AuthenticationError;
 pub mod date;
 #[allow(dead_code)]
 pub mod dealer;
