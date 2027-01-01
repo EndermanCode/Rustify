@@ -111,11 +111,18 @@ export function createMockEngine(): Engine {
   // web player. `?waiting` never gets to know whether anyone is logged in. `?problem=…` says why there
   // is no connection, or why the login failed.
   const problem = params.has('problem') ? params.get('problem') || 'Keine Verbindung zu Spotify. Ich versuche es weiter.' : undefined
-  let status: EngineStatus = { loggedIn: params.has('waiting') ? null : !params.has('login'), ready: !problem && !params.has('waiting'), blocked: params.has('blocked'), native: params.has('native'), ...(problem ? { problem } : {}) }
+  // `?sound=login` stands for an account whose music only Spotify's own player gets, and which is not
+  // logged in there yet; with `?sound=later` that comes out while the app runs.
+  const sound = (['starting', 'login', 'ready', 'failed'] as const).find((name) => name === params.get('sound'))
+  let status: EngineStatus = { loggedIn: params.has('waiting') ? null : !params.has('login'), ready: !problem && !params.has('waiting'), blocked: params.has('blocked'), native: params.has('native'), ...(sound ? { sound } : {}), ...(problem ? { problem } : {}) }
   const statusHandlers = new Set<(s: EngineStatus) => void>()
   const setStatus = (patch: Partial<EngineStatus>): void => {
     status = { ...status, ...patch }
     statusHandlers.forEach((h) => h(status))
+  }
+  if (params.get('sound') === 'later') {
+    setTimeout(() => setStatus({ sound: 'starting' }), 1000)
+    setTimeout(() => setStatus({ sound: 'ready' }), 2500)
   }
   const stateHandlers = new Set<(s: PlayerState) => void>()
   // The real engine's state crosses from one window to the other, so every announcement is made of
@@ -268,7 +275,8 @@ export function createMockEngine(): Engine {
     // `?nologin` is a login that cannot even be opened. With `?native` the login goes through after a while.
     async showLogin(visible) {
       if (visible && params.has('nologin')) throw new Error('Es wurde kein Browser gefunden.')
-      if (visible && status.native) setTimeout(() => setStatus({ loggedIn: true, ready: true, problem: undefined }), 2500)
+      if (visible && status.sound === 'login') setTimeout(() => setStatus({ sound: 'ready' }), 800)
+      else if (visible && status.native) setTimeout(() => setStatus({ loggedIn: true, ready: true, problem: undefined }), 2500)
     },
     shell: {
       native: params.has('chrome'),

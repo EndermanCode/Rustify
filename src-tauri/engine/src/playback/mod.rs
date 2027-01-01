@@ -69,6 +69,7 @@ impl Playback {
             catalog,
             session,
             name: config.device_name,
+            silent: config.silent,
             dir,
             audio: config.cache_dir.join("audio"),
             speakers: Arc::new(|| Box::new(output::open_default)),
@@ -173,6 +174,10 @@ impl Playback {
         self.act(self.desk.transfer_to(device_id)).await
     }
 
+    pub fn silence(&self) {
+        self.connection.silence();
+    }
+
     /// Stops the sound and says goodbye to Spotify; called when the app quits.
     pub async fn shutdown(&self) {
         let (done, ended) = oneshot::channel();
@@ -225,7 +230,7 @@ mod tests {
     async fn the_engine_starts_without_a_login_and_ends_quickly() {
         let dir = connection::tests::empty_dir();
         let ear = Arc::new(Ear::default());
-        let config = || Config { data_dir: dir.join("data"), cache_dir: dir.join("cache"), device_name: "Rustify".into() };
+        let config = || Config { data_dir: dir.join("data"), cache_dir: dir.join("cache"), device_name: "Rustify".into(), silent: false };
         let engine = Engine::start(config(), ear.clone());
         let status = ear.last_status();
         assert_eq!((status.logged_in, status.ready, status.native, status.boot.is_empty()), (Some(false), false, true, false));

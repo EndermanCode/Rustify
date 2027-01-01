@@ -421,7 +421,7 @@ export function Settings({ closing, update, onClose }: { closing?: boolean; upda
               <Group title="Verbindung zu Spotify">
                 <Choice
                   label="Engine"
-                  info="Rust ist Rustifys eigene Engine: schlank, mit Anmeldung im Browser, nur für Spotify Premium. Web-Player lässt Spotifys Webseite unsichtbar im Hintergrund laufen, falls die eigene Engine einmal nicht will. Jede hat ihre eigene Anmeldung."
+                  info="Rust ist Rustifys eigene Engine: schlank, mit Anmeldung im Browser, nur für Spotify Premium. Web-Player lässt Spotifys Webseite unsichtbar im Hintergrund laufen, falls die eigene Engine einmal nicht will. Jede hat ihre eigene Anmeldung. Gibt Spotify den Ton für dein Konto nicht an die Rust-Engine heraus, spielt ihn automatisch Spotifys Player im Hintergrund; alles andere bleibt bei Rust."
                   value={wantedEngine ?? running}
                   options={[
                     ['native', 'Rust'],

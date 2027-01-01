@@ -413,6 +413,16 @@ const CHECKS = [
     await button('Neu anmelden').click()
     await page.getByRole('heading', { name: 'Bei Spotify anmelden' }).waitFor()
   }],
+  ['sound-needs-a-login', 'native&browse&sound=login', async ({ page, count }) => {
+    const note = page.locator('.alert', { hasText: 'Für den Ton fehlt noch eine Anmeldung' })
+    await note.getByRole('button', { name: 'Anmelden' }).click()
+    await until(() => count('.alert'), 0, 'Angemeldet')
+    same(await count('.toast'), 0, 'Beim Start ist es keine Neuigkeit')
+  }],
+  ['sound-from-spotifys-player', 'native&browse&sound=later', async ({ page, count }) => {
+    await page.locator('.toast', { hasText: 'über Spotifys eigenen Player' }).waitFor({ timeout: 10_000 })
+    same(await count('.alert'), 0, 'Nichts zu tun')
+  }],
   ['update-offered', 'browse&update', async ({ page, button, count }) => {
     await page.getByText('Rustify 9.9.9 ist da').waitFor({ timeout: 10_000 })
     await button('Später').click()

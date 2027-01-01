@@ -321,7 +321,8 @@ export function devicesFromCluster(cluster: Json, ownDevice: string | null): Dev
   const active: string | null = cluster?.active_device_id || null
   const devices: Device[] = []
   for (const [id, device] of Object.entries<Json>(cluster?.devices ?? {})) {
-    if (!device || device.can_play === false) continue
+    // What is left out of Spotify's answer is "no" as well, so a device that hides is looked for by that.
+    if (!device || device.can_play === false || device.capabilities?.hidden === true) continue
     devices.push({
       id,
       name: typeof device.name === 'string' && device.name ? device.name : 'Unbenanntes Gerät',

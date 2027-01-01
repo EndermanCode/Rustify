@@ -45,7 +45,16 @@ Eine eigene Crate (`src-tauri/engine`), die nichts von Tauri weiß: Die Hülle g
 
 Die Anmeldung läuft im Browser des Benutzers: `engine_visible(true)` öffnet sie, und nur auf Knopfdruck. Was nicht klappt, steht in `status.problem`; die Oberfläche zeigt es im Anmeldebildschirm und, solange jemand angemeldet ist, aber keine Verbindung steht, als kleine Meldung über der Leiste. librespot verlangt **Spotify Premium**.
 
-**Nicht erprobt:** Ob Anmeldung, Ton, Connect und die inoffiziellen Abfragen gegen Spotify selbst funktionieren, ist noch offen. Was unten über Lizenz-Sperre, Start und „Vorlagen“ steht, betrifft nur den Web-Player.
+#### Wenn Spotify den Ton nicht herausgibt
+
+Für neuere Konten gibt Spotify die Schlüssel zur Musik nicht mehr über den Weg heraus, den librespot kennt (`audio key error`, siehe den Hinweis in [librespots README](https://github.com/librespot-org/librespot#readme)). Das ist Spotifys Kopierschutz und wird nicht umgangen: Den Ton macht dann Spotifys eigener Player.
+
+- Nach zwei verweigerten Schlüsseln hält die Engine an (`Halt::Refused`) und meldet `status.blocked`. Die Vermittlung (`hub.rs`) öffnet daraufhin das Engine-Fenster mit dem Web-Player (`player.rs`) und gibt ihm den letzten Abspielwunsch.
+- Ab da gehen alle Befehle zur Wiedergabe und die Jams (`OF_PLAYER` in `hub.rs`) an den Player, und von ihm kommt, was gerade läuft. Alles andere beantwortet weiter die eigene Engine. Die Oberfläche sieht einen einzigen Status; `status.sound` sagt, wie es um den Player steht.
+- Die eigene Engine ist dann kein Connect-Gerät mehr, auf dem man abspielen kann (`Engine::silence`).
+- Gemerkt wird das in `sound.json`, damit der Player beim nächsten Start gleich mitkommt. Beim Abmelden wird es vergessen.
+
+**Wenig erprobt:** Connect und manche der inoffiziellen Abfragen sind mit Spotify selbst noch kaum gelaufen. Was unten über Lizenz-Sperre, Start und „Vorlagen“ steht, betrifft nur den Web-Player.
 
 ### Der Web-Player als Engine
 
@@ -146,7 +155,7 @@ npm run dev
 
 Die Oberfläche im Browser kennt Schalter für Zustände, kombinierbar mit `&`: `?native` (tut so, als liefe die eigene Engine; ohne den Schalter der Web-Player), `?login` (abgemeldet; mit `?native&login` klappt die Anmeldung nach ein paar Sekunden), `?nologin` (die Anmeldung lässt sich nicht öffnen), `?waiting` (niemand weiß, ob jemand angemeldet ist), `?problem` oder `?problem=<Text>` (keine Verbindung, mit diesem Grund), `?idle`, `?elsewhere`, `?nolyrics`, `?blocked`, `?browse`, `?open=spotify:album:mock0` (oder `open=search`), `?settings` (auch mit Tab: `?settings=look`, `stage`, `app`, `account`, `keys`), `?mini`, `?chrome` (Fensterknöpfe zeigen), `?set={"clockStyle":"serif"}` (Einstellungen ausprobieren), `?track=3`, `?dj` und `?dj=talk`, `?clip=<Adresse einer MP4>`, `?update` (tut so, als gäbe es eine neuere Version), `?jam` (in einem eigenen Jam, `?jam=guest` in einem fremden; weitere Leute kommen nach und nach dazu), `?jampanel` (Jam-Fenster offen), `?nojump` (Sprünge in der Warteschlange scheitern), `?many` (40 weitere Playlists in der Bibliothek; `?many=1500` nennt die Zahl), `?tracks=1000` (jede Liste ist so lang), `?slow=2000` (jede Antwort braucht so lange), `?flaky` (jede zweite Abfrage scheitert), `?offline` (alle scheitern), `?lag=500` (Befehle wirken erst nach so vielen Millisekunden), `?refuse` (Befehle scheitern).
 
-**Die echte Hülle ohne Spotify:** `RUSTIFY_ENGINE_FAKE=1 npm run dev` setzt in einem Entwicklungs-Build statt Spotifys Seite einen Ersatz ins Engine-Fenster (`src/platform/fakeEngine.ts`): die Beispiel-Engine der Browser-Vorschau, die über dieselben Events spricht wie das echte Engine-Skript. Damit laufen Fenster, Befehle und Speicher der Rust-Seite vollständig durch, auch unter Linux und macOS, wo es die Wiedergabe selbst nicht gibt. Die Schalter der Vorschau wirken dort nicht, weil die Hülle keine Adresszeile hat.
+**Die echte Hülle ohne Spotify:** `RUSTIFY_ENGINE_FAKE=1 npm run dev` setzt in einem Entwicklungs-Build statt Spotifys Seite einen Ersatz ins Engine-Fenster (`src/platform/fakeEngine.ts`): die Beispiel-Engine der Browser-Vorschau, die über dieselben Events spricht wie das echte Engine-Skript. Damit laufen Fenster, Befehle und Speicher der Rust-Seite vollständig durch, auch unter Linux und macOS, wo es die Wiedergabe selbst nicht gibt. Mit `RUSTIFY_ENGINE_FAKE=sound` macht der Ersatz nur den Ton, neben der eigenen Engine. Die Schalter der Vorschau wirken dort nicht, weil die Hülle keine Adresszeile hat.
 
 ## Installer
 
@@ -167,7 +176,7 @@ Ein Push auf den Branch `dev` (oder ein von Hand gestarteter Lauf auf einem ande
 | `src/platform` | Verbindung der Oberfläche zur Engine und zum Speicher der Hülle, plus Beispiel-Engine für den Browser |
 | `src/app` | React-Oberfläche: Ansichten, Komponenten, Styles. Aufteilung des Fensters: links die Sidebar mit Suchfeld und Bibliothek samt Auswahl ihrer Teile, daneben die Ansicht in einer eigenen Fläche, darüber schwebend der runde Player, unter dem der Inhalt durchläuft (`App.tsx`, `components/TransportBar.tsx`); was Sidebar und Ansichten teilen, steht in `browse.ts` |
 | `src/app/stage` | Die Bühne von Now Playing: Leinwand aus groben LED-Pixeln (`LedWall.tsx`), Styles |
-| `src-tauri/src` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Autostart, Speicher (`store.rs`), Vermittlung zwischen Oberfläche und Engine (`hub.rs`), Anschluss der eigenen Engine (`native.rs`), Auflösen von Kurzlinks (`links.rs`) |
+| `src-tauri/src` | Rust-Hülle: Fenster, Einbetten des Engine-Skripts, Autostart, Speicher (`store.rs`), Vermittlung zwischen Oberfläche und Engine (`hub.rs`), Anschluss der eigenen Engine (`native.rs`), Fenster mit dem Web-Player (`player.rs`), Auflösen von Kurzlinks (`links.rs`) |
 | `src-tauri/engine` | Die eigene Engine: Wiedergabe (`playback`), Abrufe und Änderungen (`catalog`), Zugang zu Spotifys Schnittstellen (`web.rs`), Protokoll (`protocol.rs`) |
 | `src-tauri/vendor` | Geänderte Kopien von Teilen von librespot |
 | `scripts` | Nächste Versionsnummer (`next-version.mjs`), Funktionstest (`functest.mjs`) |

@@ -14,9 +14,9 @@ use std::{
 
 /// What can be kept, and how large each may be. A name that is not here is refused: the names come
 /// from a window, and a window does not get to pick files.
-const KINDS: [(&str, usize); 4] = [("settings", 64 << 10), ("library", 4 << 20), ("views", 4 << 20), ("player", 1 << 20)];
+const KINDS: [(&str, usize); 5] = [("sound", 1 << 10), ("settings", 64 << 10), ("library", 4 << 20), ("views", 4 << 20), ("player", 1 << 20)];
 /// What belongs to the account rather than to the app, and goes when the user logs out.
-const OF_ACCOUNT: [&str; 3] = ["library", "views", "player"];
+const OF_ACCOUNT: [&str; 4] = ["library", "views", "player", "sound"];
 const BACKGROUND: &str = "background.jpg";
 const BACKGROUND_AT_MOST: usize = 32 << 20;
 

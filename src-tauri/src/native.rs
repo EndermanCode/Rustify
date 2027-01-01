@@ -52,8 +52,9 @@ impl Listener for ToHub {
     }
 }
 
-pub fn start(app: &AppHandle, log: PathBuf) -> tauri::Result<()> {
-    let config = Config { data_dir: app.path().app_data_dir()?, cache_dir: app.path().app_cache_dir()?, device_name: "Rustify".into() };
+/// `silent` if Spotify's own player makes the sound.
+pub fn start(app: &AppHandle, log: PathBuf, silent: bool) -> tauri::Result<()> {
+    let config = Config { data_dir: app.path().app_data_dir()?, cache_dir: app.path().app_cache_dir()?, device_name: "Rustify".into(), silent };
     let listener = Arc::new(ToHub { app: app.clone(), log });
     // The engine lives on the runtime it is started in.
     let engine = tauri::async_runtime::block_on(async { Engine::start(config, listener) });

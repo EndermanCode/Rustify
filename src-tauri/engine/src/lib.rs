@@ -31,6 +31,8 @@ pub struct Config {
     pub cache_dir: PathBuf,
     /// What the user's other devices call this one.
     pub device_name: String,
+    /// Somebody else makes the sound, see `Engine::silence`.
+    pub silent: bool,
 }
 
 pub struct Engine {
@@ -69,6 +71,12 @@ impl Engine {
         let done = self.playback.logout().await;
         self.catalog.forget();
         done
+    }
+
+    /// Leaves the sound to somebody else: from now on this is no device to play on. Everything but
+    /// playing goes on as before.
+    pub fn silence(&self) {
+        self.playback.silence();
     }
 
     pub async fn shutdown(&self) {

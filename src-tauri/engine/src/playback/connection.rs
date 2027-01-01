@@ -34,7 +34,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
     pin::Pin,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard, PoisonError,
+    },
     time::{Duration, Instant},
 };
 use tokio::{
@@ -161,6 +164,8 @@ pub struct Setup {
     pub session: SessionConfig,
     /// What the user's other devices call this one.
     pub name: String,
+    /// Not a device to play on.
+    pub silent: bool,
     /// Where the login is kept.
     pub dir: PathBuf,
     /// Where music already loaded is kept.
@@ -178,6 +183,7 @@ pub struct Connection {
     spirc: Mutex<Option<Arc<Spirc>>>,
     orders: mpsc::UnboundedSender<Order>,
     nudge: Notify,
+    silent: AtomicBool,
     /// Who was logged in last.
     user: Mutex<Option<String>>,
 }
@@ -206,11 +212,12 @@ impl Connection {
         if cache.is_none() {
             view.report("the login cannot be kept", json!({}));
         }
-        let mixer = SoftMixer::open(MixerConfig { volume_ctrl: VolumeCtrl::Log(VolumeCtrl::DEFAULT_DB_RANGE), ..Default::default() }).map_err(|err| err.to_string())?;
+        let mixer = SoftMixer::open(MixerConfig { volume_ctrl: VolumeCtrl::Cubic(VolumeCtrl::DEFAULT_DB_RANGE), ..Default::default() }).map_err(|err| err.to_string())?;
         mixer.set_volume(cache.as_ref().and_then(Cache::volume).unwrap_or(FIRST_VOLUME));
         let (orders, ordered) = mpsc::unbounded_channel();
+        let silent = AtomicBool::new(setup.silent);
         let connection =
-            Arc::new(Self { setup, view, cache, mixer: Arc::new(mixer), player: Mutex::default(), sound: Mutex::default(), spirc: Mutex::default(), orders, nudge: Notify::new(), user: Mutex::default() });
+            Arc::new(Self { setup, view, cache, mixer: Arc::new(mixer), player: Mutex::default(), sound: Mutex::default(), spirc: Mutex::default(), orders, nudge: Notify::new(), silent, user: Mutex::default() });
         let credentials = connection.cache.as_ref().and_then(Cache::credentials);
         match credentials {
             None => connection.view.set_logged_in(false),
@@ -222,6 +229,15 @@ impl Connection {
 
     pub fn order(&self, order: Order) {
         self.orders.send(order).ok();
+    }
+
+    /// From now on this is no device to play on, also after the connection was made anew.
+    pub fn silence(&self) {
+        self.silent.store(true, Ordering::Relaxed);
+        self.with_player(Player::stop);
+        if let Some(spirc) = &*lock(&self.spirc) {
+            spirc.silence().ok();
+        }
     }
 
     /// As it was last set. The mixer itself knows it only after some rounding.
@@ -360,7 +376,7 @@ impl Connection {
         let mut unfinished = Unfinished(Some(session.clone()));
         let jam = jam_news(&session);
         let (observer, news) = mpsc::unbounded_channel();
-        let config = ConnectConfig { name: self.setup.name.clone(), device_type: DeviceType::Computer, initial_volume: self.volume(), ..Default::default() };
+        let config = ConnectConfig { name: self.setup.name.clone(), device_type: DeviceType::Computer, initial_volume: self.volume(), silent: self.silent.load(Ordering::Relaxed), ..Default::default() };
         let made = Spirc::with_observer(config, session.clone(), credentials, self.player(&session), self.mixer.clone(), Some(observer));
         let (spirc, run) = match timeout(ATTEMPT, made).await {
             Err(_) => return Err(Failure::Trouble("Timeout".into())),
@@ -684,6 +700,7 @@ pub mod tests {
             catalog: Arc::new(Catalog::new(FakeWeb::new(), Arc::new(|_, _| ()))),
             session: SessionConfig { device_id: "me".into(), proxy: Some("http://127.0.0.1:9".parse().unwrap()), ..Default::default() },
             name: "Rustify".into(),
+            silent: false,
             dir: dir.clone(),
             audio: dir.join("audio"),
             speakers: Arc::new(|| Tape::default().opener()),

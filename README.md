@@ -67,7 +67,9 @@ Was mit Spotify spricht und den Ton macht, ist die *Engine*. Davon gibt es zwei,
 - **Rust** (Standard): Rustifys eigene Engine, auf Grundlage des freien Projekts [librespot](https://github.com/librespot-org/librespot). Die Anmeldung läuft in deinem Browser.
 - **Web-Player:** Spotifys Webseite, unsichtbar im Hintergrund. So lief Rustify bisher; sie ist noch da, falls die eigene Engine nicht will.
 
-> **Die Rust-Engine ist neu und noch nicht mit Spotify selbst erprobt.** Klappt die Anmeldung oder die Wiedergabe nicht, kommst du direkt im Anmeldebildschirm mit **Stattdessen Spotifys Web-Player verwenden** zurück zum bisherigen Weg.
+**Woher der Ton kommt:** Spotify gibt die Musik neuerer Konten nur noch an den eigenen Player heraus, nicht an librespot. Merkt Rustify das, übernimmt Spotifys Web-Player unsichtbar den Ton; Suche, Bibliothek, Playlists und Lyrics bleiben bei der Rust-Engine. Das passiert von selbst. Falls der Player noch keine Anmeldung hat, fragt Rustify einmal danach.
+
+> **Die Rust-Engine ist neu und wenig erprobt.** Klappt etwas nicht, kommst du direkt im Anmeldebildschirm mit **Stattdessen Spotifys Web-Player verwenden** oder unter *Einstellungen → Konto* zurück zum bisherigen Weg.
 
 Die Oberfläche selbst ist weiterhin eine Web-Oberfläche (React) und wird von Microsoft WebView2 gezeichnet.
 

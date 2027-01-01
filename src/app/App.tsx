@@ -18,6 +18,7 @@ import { TransportBar } from './components/TransportBar'
 import { REDUCED_MOTION } from './motion'
 import { NavContext, RouteContext, routeForUri, sameRoute, useNav, useRoute, type Nav, type Route } from './nav'
 import { PlayerProvider, changeVolume, playerNow, run, seekBy, toggle, toggleMute, useEngineData, usePlayback, usePlayerValue, useTrack } from './player'
+import { fail, notify } from './playerStore'
 import { usePresence } from './presence'
 import { freshLogin, reasonOf, switchEngine, useNativeEngine } from './session'
 import { getSettings, updateSettings, useSettings } from './settings'
@@ -268,6 +269,40 @@ function ConnectionNote() {
       <WarningIcon size={15} />
       <span>{shown.value}</span>
     </p>
+  )
+}
+
+/**
+ * Spotify does not give every account's music to Rustify's own engine; then Spotify's own player makes
+ * the sound. Says so when that happens, and asks for the login that player needs.
+ */
+function SoundNote({ loggedIn }: { loggedIn: boolean }) {
+  const sound = usePlayerValue((data) => data.status.sound)
+  const before = useRef<typeof sound | null>(null)
+  const known = usePlayerValue((data) => data.status.boot !== undefined || data.status.ready)
+  useEffect(() => {
+    if (!known) return
+    // Only when it happens while the app is running; at the next start it is nothing new.
+    if (before.current === undefined && sound) notify('Der Ton kommt ab jetzt über Spotifys eigenen Player. Einen Moment …')
+    before.current = sound
+  }, [sound, known])
+  const logIn = (): void => void engine.showLogin(true).catch((err: unknown) => fail(`Das Anmeldefenster ließ sich nicht öffnen: ${reasonOf(err)}`))
+  if (!loggedIn || (sound !== 'login' && sound !== 'failed')) return null
+  return (
+    <div className="alert material-thick" role="alert">
+      <WarningIcon size={22} />
+      <div>
+        <strong>{sound === 'login' ? 'Für den Ton fehlt noch eine Anmeldung' : 'Der Ton konnte nicht gestartet werden'}</strong>
+        <p>
+          {sound === 'login'
+            ? 'Spotify gibt den Ton für dein Konto nur an den eigenen Player heraus. Melde dich dort einmal an, danach läuft er unsichtbar im Hintergrund.'
+            : 'Spotifys Player ließ sich nicht öffnen. Starte Rustify neu, um es noch einmal zu versuchen.'}
+        </p>
+      </div>
+      <button type="button" className="primary" onClick={sound === 'login' ? logIn : () => void engine.shell.restart().catch((err: unknown) => fail(reasonOf(err)))}>
+        {sound === 'login' ? 'Anmelden' : 'Neu starten'}
+      </button>
+    </div>
   )
 }
 
@@ -575,6 +610,7 @@ function Shell() {
       <div className="dock">
         <ToastView />
         <ConnectionNote />
+        <SoundNote loggedIn={loggedIn} />
         {blocked && (
           <div className="alert material-thick" role="alert">
             <WarningIcon size={22} />

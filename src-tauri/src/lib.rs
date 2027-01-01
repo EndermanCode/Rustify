@@ -1,11 +1,13 @@
 //! Shell of the app: our own UI window plus the engine, which does login, audio and everything else with
-//! Spotify. That is Rustify's own (`native`), or a hidden window running Spotify's web player, with a
-//! script injected into it that talks to the UI through events.
+//! Spotify. That is Rustify's own (`native`), or a hidden window running Spotify's web player (`player`),
+//! with a script injected into it that talks to the UI through events; or the first for everything but the
+//! sound and the second for that.
 
 mod autostart;
 mod hub;
 mod links;
 mod native;
+mod player;
 mod store;
 mod thumbbar;
 mod update;
@@ -32,17 +34,6 @@ use tauri::{
 /// arguments, so both windows get these.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 
-const ENGINE_URL: &str = "https://open.spotify.com/";
-
-/// Where the engine starts. `RUSTIFY_ENGINE_URL=/queue` tries another page of the web player, to compare
-/// how long each takes to be ready; the times are in the log. Anything but a path on the player is ignored.
-fn engine_start_url() -> String {
-    match std::env::var("RUSTIFY_ENGINE_URL") {
-        Ok(path) if path.starts_with('/') && !path.starts_with("//") => format!("{}{}", ENGINE_URL.trim_end_matches('/'), path),
-        _ => ENGINE_URL.into(),
-    }
-}
-
 const MIN_SIZE: (f64, f64) = (940.0, 600.0);
 const MINI_SIZE: (f64, f64) = (420.0, 148.0);
 
@@ -62,11 +53,12 @@ fn text(err: tauri::Error) -> String {
 }
 
 /// Shows the engine window for logging in, or hides it again. Rustify's own engine has no window: the
-/// login happens in the user's browser.
+/// login happens in the user's browser. Where Spotify's player makes the sound beside it, that one has a
+/// login too, which is asked for once the first is done.
 #[tauri::command]
 async fn engine_visible(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, visible: bool) -> Result<(), String> {
     own_window(&window)?;
-    if let Some(engine) = native::of(&app) {
+    if let Some(engine) = native::of(&app).filter(|_| !hub::player_wants_login(&app)) {
         return if visible { engine.login().await } else { Ok(()) };
     }
     let engine = app.get_webview_window("engine").ok_or("engine window missing")?;
@@ -88,12 +80,13 @@ async fn engine_visible(app: AppHandle, window: WebviewWindow, shell: State<'_, 
 #[tauri::command]
 async fn reset_session(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     own_window(&window)?;
-    if let Some(engine) = native::of(&app) {
+    // With both engines it is the player's licences that are refused; the other login is fine.
+    if let (Some(engine), None) = (native::of(&app), app.get_webview_window("engine")) {
         return engine.logout().await;
     }
     let engine = app.get_webview_window("engine").ok_or("engine window missing")?;
     engine.clear_all_browsing_data().map_err(text)?;
-    engine.navigate(ENGINE_URL.parse().expect("valid url")).map_err(text)
+    engine.navigate(player::URL.parse().expect("valid url")).map_err(text)
 }
 
 #[tauri::command]
@@ -357,46 +350,34 @@ pub fn run() {
                 app.listen_any("engine:log", move |event| append(&log_path, event.payload()));
             }
             // What the engine says goes to the hub, which passes it on to the UI.
-            for (event, heard) in [("engine:status", hub::heard_status as fn(&AppHandle, &str)), ("engine:state", hub::heard_state), ("engine:reply", hub::heard_reply)] {
+            for (event, heard) in [("engine:status", hub::heard_page_status as fn(&AppHandle, &str)), ("engine:state", hub::heard_page_state), ("engine:reply", hub::heard_reply)] {
                 let handle = app.handle().clone();
                 app.listen_any(event, move |event| heard(&handle, event.payload()));
             }
             let note = |what: &str| append(&log_path, &format!("[start] {what} after {} ms", started.elapsed().as_millis()));
 
             // For working on the app without Spotify: in a development build, RUSTIFY_ENGINE_FAKE=1 puts
-            // a stand-in with made-up music in the engine window (`src/platform/fakeEngine.ts`).
-            let fake = cfg!(debug_assertions) && std::env::var("RUSTIFY_ENGINE_FAKE").is_ok();
-            if !fake && native::wanted(&app.state::<store::Store>()) {
-                native::start(app.handle(), log_path.clone())?;
+            // a stand-in with made-up music in the engine window (`src/platform/fakeEngine.ts`), and
+            // RUSTIFY_ENGINE_FAKE=sound has it make the sound beside Rustify's own engine.
+            let fake = std::env::var("RUSTIFY_ENGINE_FAKE").ok().filter(|_| cfg!(debug_assertions));
+            let beside = fake.as_deref() == Some("sound");
+            app.manage(player::Plan { fake: fake.is_some(), started_at, log: log_path.clone() });
+            let store = app.state::<store::Store>();
+            // The player comes first: Spotify's page takes seconds to be ready, and every moment it
+            // starts earlier is a moment the sound is there sooner. The app's own window is quick.
+            if beside || (fake.is_none() && native::wanted(&store)) {
+                let silent = beside || player::is_kept(&store);
+                if silent {
+                    hub::add_player(app.handle());
+                }
+                native::start(app.handle(), log_path.clone(), silent)?;
                 note("native engine");
+                if silent {
+                    player::open(app.handle())?;
+                    note("player window");
+                }
             } else {
-                // RUSTIFY_SELFTEST=1 makes the engine run its scripted command check after start-up.
-                // RUSTIFY_PROBE=1 makes it log once what the playback state looks like, for diagnosis.
-                let flags = if std::env::var("RUSTIFY_SELFTEST").is_ok() {
-                    "selftest"
-                } else if std::env::var("RUSTIFY_PROBE").is_ok() {
-                    "probe"
-                } else {
-                    ""
-                };
-                let script = include_str!("../../dist-engine/engine.js").replace("__RUSTIFY_FLAGS__", flags).replace("__RUSTIFY_STARTED__", &started_at.to_string());
-
-                let (page, script) = if fake {
-                    (WebviewUrl::App("index.html?fake-engine".into()), String::new())
-                } else {
-                    (WebviewUrl::External(engine_start_url().parse().expect("valid url")), script)
-                };
-
-                // The engine comes first: Spotify's page takes seconds to be ready, and every moment it
-                // starts earlier is a moment the player is there sooner. The app's own window is quick.
-                WebviewWindowBuilder::new(app, "engine", page)
-                    .title("Bei Spotify anmelden")
-                    .inner_size(1100.0, 800.0)
-                    .center()
-                    .visible(false)
-                    .additional_browser_args(BROWSER_ARGS)
-                    .initialization_script(&script)
-                    .build()?;
+                player::open(app.handle())?;
                 note("engine window");
             }
 

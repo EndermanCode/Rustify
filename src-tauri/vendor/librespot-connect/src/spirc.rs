@@ -203,6 +203,8 @@ enum SpircCommand {
     },
     SetPosition(u32),
     SetVolume(u16),
+    /// Rustify: see [Spirc::silence]
+    Silence,
     Activate,
     Transfer(Option<TransferRequest>),
     Load(LoadRequest),
@@ -471,6 +473,11 @@ impl Spirc {
     /// Rustify: also while this is not the active device.
     pub fn set_volume(&self, volume: u16) -> Result<(), Error> {
         Ok(self.commands.send(SpircCommand::SetVolume(volume))?)
+    }
+
+    /// Rustify: stops playing and being a device that can play; see [ConnectConfig::silent].
+    pub fn silence(&self) -> Result<(), Error> {
+        Ok(self.commands.send(SpircCommand::Silence)?)
     }
 
     /// Updates the position to the given value.
@@ -781,6 +788,18 @@ impl SpircTask {
                 self.set_volume(volume);
                 self.tell_own();
                 return Ok(());
+            }
+            SpircCommand::Silence => {
+                self.connect_state.silence();
+                if self.connect_state.is_active() {
+                    self.handle_pause();
+                    if let Err(why) = self.handle_disconnect().await {
+                        warn!("failed to hand over the playback: {why}")
+                    }
+                }
+                // also without a network: what is told next time is right
+                let told = self.connect_state.notify_new_device_appeared(&self.session);
+                return told.await.map(|_| ());
             }
             SpircCommand::Transfer(request) if !self.connect_state.is_active() => {
                 let device_id = self.session.device_id();
@@ -2474,6 +2493,19 @@ mod tests {
             volume = Some(device.volume)
         }
         assert_eq!(volume, Some(12345));
+    }
+
+    #[tokio::test]
+    async fn a_silenced_device_stops_and_is_none_to_play_on() {
+        let (mut task, _news) = with_list(3);
+        task.connect_state.set_active(true);
+        assert!(task.connect_state.device_info().can_play);
+        // there is nobody to tell, and it holds all the same
+        task.handle_command(SpircCommand::Silence).await.ok();
+        assert!(!task.connect_state.is_active());
+        let device = task.connect_state.device_info();
+        assert!(!device.can_play && device.capabilities.hidden);
+        assert!(!device.capabilities.can_be_player && !device.capabilities.is_controllable);
     }
 
     #[tokio::test]

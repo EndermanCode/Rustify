@@ -90,6 +90,8 @@ pub struct ConnectConfig {
     pub disable_volume: bool,
     /// Number of incremental steps (default: 64)
     pub volume_steps: u16,
+    /// Rustify: take part without being a device that can play (default: false)
+    pub silent: bool,
 }
 
 impl Default for ConnectConfig {
@@ -101,6 +103,7 @@ impl Default for ConnectConfig {
             initial_volume: u16::MAX / 2,
             disable_volume: false,
             volume_steps: 64,
+            silent: false,
         }
     }
 }
@@ -135,6 +138,7 @@ pub(super) struct ConnectState {
 
 impl ConnectState {
     pub fn new(cfg: ConnectConfig, session: &Session) -> Self {
+        let silent = cfg.silent;
         let volume_step_size = u16::MAX.checked_div(cfg.volume_steps).unwrap_or(1024);
 
         let device_info = DeviceInfo {
@@ -209,7 +213,23 @@ impl ConnectState {
             ..Default::default()
         };
         state.reset();
+        if silent {
+            state.silence();
+        }
         state
+    }
+
+    /// Rustify: from now on this is no device to play on, and the others do not list it. It still hears
+    /// of everything they do.
+    pub fn silence(&mut self) {
+        if let Some(info) = self.device_mut().device_info.as_mut() {
+            info.can_play = false;
+            if let Some(capabilities) = info.capabilities.as_mut() {
+                capabilities.can_be_player = false;
+                capabilities.is_controllable = false;
+                capabilities.hidden = true;
+            }
+        }
     }
 
     fn reset(&mut self) {

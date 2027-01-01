@@ -85,6 +85,11 @@ export interface EngineStatus {
   boot?: string
   /** The engine is Rustify's own, in Rust, and not Spotify's web player in a hidden window. */
   native?: boolean
+  /**
+   * Only beside Rustify's own engine: Spotify does not give this account's music to it, so Spotify's web
+   * player makes the sound, and this is how it is doing. `login`: it needs a login of its own first.
+   */
+  sound?: 'starting' | 'login' | 'ready' | 'failed'
   /** Why there is no connection or the login failed, in words for the user. Only Rustify's own engine says so. */
   problem?: string
 }
